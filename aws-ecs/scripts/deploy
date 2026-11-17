@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# Puts the task definitions that `terraform apply` registered live, in the order that keeps the database ahead of the
+# code:
+#   1. runs the release command (rake db:prepare: migrations, and on the first install the schema and admin user) as a
+#      one-off task on the newest release task definition, and stops if it fails;
+#   2. moves the web, worker and worker-gj services to their newest task definitions and waits for each rollout to
+#      finish (the circuit breaker rolls a failed one back, and this script then fails);
+#   3. moves the hourly, daily and weekly schedules to their newest task definitions.
+# It always starts new tasks, even when nothing changed, so it's also how to apply a changed secret.
+#
+# Usage: scripts/deploy --cluster <cluster> --name <name> [--region <region>] [--release-timeout <seconds>]
+#                       [--rollout-timeout <seconds>]
+# `terraform output deploy_command` prints the command for your install. Needs the AWS CLI v2 and credentials that can
+# run tasks, update services and schedules, and pass the task roles.
+set -euo pipefail
+
+export AWS_PAGER=""
+
+usage() {
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2
+}
+
+die() {
+  echo "Error: $*" >&2
+  exit 1
+}
+
+log() {
+  echo "[$(date -u +%H:%M:%S)] $*"
+}
+
+CLUSTER=""
+NAME=""
+REGION=""
+RELEASE_TIMEOUT=3600
+ROLLOUT_TIMEOUT=1800
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --cluster | --name | --region | --release-timeout | --rollout-timeout)
+      [[ $# -ge 2 ]] || die "$1 needs a value"
+      case "$1" in
+        --cluster) CLUSTER="$2" ;;
+        --name) NAME="$2" ;;
+        --region) REGION="$2" ;;
+        --release-timeout) RELEASE_TIMEOUT="$2" ;;
+        --rollout-timeout) ROLLOUT_TIMEOUT="$2" ;;
+      esac
+      shift 2
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      usage
+      die "unknown argument: $1"
+      ;;
+  esac
+done
+
+[[ -n "$CLUSTER" && -n "$NAME" ]] || {
+  usage
+  die "--cluster and --name are required"
+}
+[[ "$RELEASE_TIMEOUT" =~ ^[0-9]+$ && "$ROLLOUT_TIMEOUT" =~ ^[0-9]+$ ]] || die "timeouts are whole numbers of seconds"
+command -v aws > /dev/null || die "the AWS CLI isn't installed: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
+
+AWS=(aws)
+if [[ -n "$REGION" ]]; then
+  AWS+=(--region "$REGION")
+fi
+
+SERVICES=(web worker worker-gj)
+SCHEDULES=(hourly daily weekly)
+
+# Bash 3.2 (macOS's /bin/bash) has no associative arrays: each key's value is in a variable named after it
+set_value() { printf -v "${1}_${2//-/_}" '%s' "$3"; }
+get_value() {
+  local var="${1}_${2//-/_}"
+  echo "${!var}"
+}
+
+# The newest ACTIVE revision of a task definition family
+latest_revision() {
+  local arn
+  arn="$("${AWS[@]}" ecs describe-task-definition --task-definition "$NAME-$1" \
+    --query 'taskDefinition.taskDefinitionArn' --output text)" ||
+    die "can't find the task definition family $NAME-$1: has terraform apply run?"
+  echo "$arn"
+}
+
+log "Finding the newest task definitions"
+for key in release "${SERVICES[@]}" "${SCHEDULES[@]}"; do
+  revision="$(latest_revision "$key")"
+  set_value REVISION "$key" "$revision"
+  echo "  $key: ${revision##*/}"
+done
+RELEASE_REVISION="$(get_value REVISION release)"
+
+# The release task runs in the same subnets and security group as the services
+NETWORK="$("${AWS[@]}" ecs describe-services --cluster "$CLUSTER" --services "$NAME-worker" \
+  --query 'services[0].networkConfiguration' --output json)"
+[[ -n "$NETWORK" && "$NETWORK" != "null" ]] || die "can't read the network configuration of the service $NAME-worker"
+
+# --- 1. The release command ---------------------------------------------------------------------------------------
+
+log "Running the release command (${RELEASE_REVISION##*/})"
+IFS=$'\t' read -r TASK_ARN FAILURE_REASON < <(
+  "${AWS[@]}" ecs run-task --cluster "$CLUSTER" --task-definition "$RELEASE_REVISION" \
+    --launch-type FARGATE --platform-version LATEST --network-configuration "$NETWORK" \
+    --started-by docspring-deploy --query '[tasks[0].taskArn, failures[0].reason]' --output text
+)
+[[ "$TASK_ARN" == arn:* ]] || die "ECS didn't start the release task: $FAILURE_REASON"
+TASK_ID="${TASK_ARN##*/}"
+LOG_GROUP="$("${AWS[@]}" ecs describe-task-definition --task-definition "$RELEASE_REVISION" \
+  --query "taskDefinition.containerDefinitions[?name=='app'] | [0].logConfiguration.options.\"awslogs-group\"" \
+  --output text)"
+LOG_STREAM="release/app/$TASK_ID"
+echo "  task $TASK_ID, logs: aws logs tail $LOG_GROUP --log-stream-names $LOG_STREAM --follow"
+
+deadline=$((SECONDS + RELEASE_TIMEOUT))
+last_status=""
+while :; do
+  status="$("${AWS[@]}" ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
+    --query 'tasks[0].lastStatus' --output text)"
+  if [[ "$status" != "$last_status" ]]; then
+    echo "  $status"
+    last_status="$status"
+  fi
+  [[ "$status" == "STOPPED" ]] && break
+  if ((SECONDS > deadline)); then
+    die "the release task is still running after $RELEASE_TIMEOUT seconds. It hasn't been stopped: watch it with" \
+      "the logs command above, then run this script again. Nothing has been moved to the new release."
+  fi
+  sleep 10
+done
+
+IFS=$'\t' read -r EXIT_CODE STOPPED_REASON < <(
+  "${AWS[@]}" ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
+    --query "tasks[0].[containers[?name=='app'] | [0].exitCode, stoppedReason]" --output text
+)
+if [[ "$EXIT_CODE" != "0" ]]; then
+  echo "The release task's last log lines:" >&2
+  "${AWS[@]}" logs get-log-events --log-group-name "$LOG_GROUP" --log-stream-name "$LOG_STREAM" --limit 50 \
+    --query 'events[].[message]' --output text >&2 || echo "  (no logs: the container may not have started)" >&2
+  die "the release command failed (exit code $EXIT_CODE: $STOPPED_REASON). Nothing has been moved to the new" \
+    "release: the services and schedules still run the old one."
+fi
+log "The release command succeeded"
+
+# --- 2. The services ----------------------------------------------------------------------------------------------
+
+for key in "${SERVICES[@]}"; do
+  revision="$(get_value REVISION "$key")"
+  log "Moving $NAME-$key to ${revision##*/}"
+  deployment="$("${AWS[@]}" ecs update-service --cluster "$CLUSTER" --service "$NAME-$key" \
+    --task-definition "$revision" --force-new-deployment \
+    --query "service.deployments[?status=='PRIMARY'] | [0].id" --output text)"
+  [[ "$deployment" == ecs-svc/* ]] || die "ECS didn't start a deployment for $NAME-$key"
+  set_value DEPLOYMENT "$key" "$deployment"
+done
+
+log "Waiting for the rollouts to finish"
+deadline=$((SECONDS + ROLLOUT_TIMEOUT))
+pending=("${SERVICES[@]}")
+while [[ ${#pending[@]} -gt 0 ]]; do
+  still_pending=()
+  for key in "${pending[@]}"; do
+    IFS=$'\t' read -r status rollout reason < <(
+      "${AWS[@]}" ecs describe-services --cluster "$CLUSTER" --services "$NAME-$key" \
+        --query "services[0].deployments[?id=='$(get_value DEPLOYMENT "$key")'] | [0].[status, rolloutState, rolloutStateReason]" \
+        --output text
+    )
+    if [[ "$status" == "PRIMARY" && "$rollout" == "COMPLETED" ]]; then
+      echo "  $NAME-$key: done"
+    elif [[ "$rollout" != "FAILED" && "$status" == "PRIMARY" ]]; then
+      still_pending+=("$key")
+    else
+      # The circuit breaker marked it FAILED and started a rollback, which replaced it as the PRIMARY deployment
+      die "the rollout of $NAME-$key failed and ECS rolled it back to the previous task definition: $reason." \
+        "Its stopped tasks' reasons: aws ecs list-tasks --cluster $CLUSTER --service-name $NAME-$key" \
+        "--desired-status STOPPED. The database has the new release's migrations; the old code works with them."
+    fi
+  done
+  pending=(${still_pending[@]+"${still_pending[@]}"})
+  [[ ${#pending[@]} -eq 0 ]] && break
+  ((SECONDS <= deadline)) || die "still waiting for ${pending[*]} after $ROLLOUT_TIMEOUT seconds; check the ECS console"
+  sleep 15
+done
+
+# --- 3. The schedules ---------------------------------------------------------------------------------------------
+
+for key in "${SCHEDULES[@]}"; do
+  schedule="$NAME-$key"
+  revision="$(get_value REVISION "$key")"
+  log "Moving the schedule $schedule to ${revision##*/}"
+  IFS=$'\t' read -r expression timezone state current < <(
+    "${AWS[@]}" scheduler get-schedule --group-name "$NAME" --name "$schedule" \
+      --query '[ScheduleExpression, ScheduleExpressionTimezone, State, Target.EcsParameters.TaskDefinitionArn]' \
+      --output text
+  )
+  window="$("${AWS[@]}" scheduler get-schedule --group-name "$NAME" --name "$schedule" \
+    --query 'FlexibleTimeWindow' --output json)"
+  target="$("${AWS[@]}" scheduler get-schedule --group-name "$NAME" --name "$schedule" \
+    --query 'Target' --output json)"
+  old="\"$current\""
+  new="\"$revision\""
+  [[ "$target" == *"$old"* ]] || die "can't find the task definition in the schedule $schedule's target"
+  # UpdateSchedule replaces the whole schedule: send it back as it was, with only the task definition changed
+  target="${target//"$old"/$new}"
+  "${AWS[@]}" scheduler update-schedule --group-name "$NAME" --name "$schedule" \
+    --schedule-expression "$expression" --schedule-expression-timezone "$timezone" --state "$state" \
+    --flexible-time-window "$window" --target "$target" > /dev/null
+done
+
+log "Deployed: every service and schedule runs the newest task definitions"

@@ -1,0 +1,38 @@
+# Copy this to terraform.tfvars (git ignores *.tfvars) and fill it in. It holds secrets: keep it out of version
+# control, or pass the secret ones as TF_VAR_license_key, TF_VAR_registry_password and TF_VAR_admin_password instead.
+
+region      = "us-east-1"
+aws_profile = "docspring-admin" # an SSO or assumed-role profile from ~/.aws/config
+
+name        = "docspring"
+domain_name = "docspring.example.com"
+
+# A Route 53 zone for docspring.example.com (or example.com): the module creates the certificate and DNS record.
+# Without one, set certificate_arn to an ACM certificate for domain_name in this region, and point your DNS at the
+# alb_dns_name output.
+route53_zone_id = "Z0123456789EXAMPLE"
+# certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+
+# From https://docspring.com/enterprise-releases. Change it to upgrade, then terraform apply and the deploy command.
+image_tag = "c648191044"
+
+# From DocSpring, with your license key
+registry_username = "your-docker-hub-username"
+registry_password = "dckr_pat_example"
+license_key       = "your-license-key"
+
+admin_email    = "admin@example.com"
+admin_password = "change-me-after-signing-in"
+
+# cpu_architecture    = "X86_64"
+# db_multi_az         = true
+# redis_multi_az      = true
+# deletion_protection = false # only to destroy the install
+
+extra_environment = {
+  DOCSPRING_FROM_EMAIL = "DocSpring <notifications@example.com>"
+}
+
+extra_secrets = {
+  # DOCSPRING_POSTMARK_API_TOKEN = "..."
+}
