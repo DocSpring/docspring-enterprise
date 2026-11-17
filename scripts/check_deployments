@@ -63,6 +63,9 @@ SERVICES.each do |name, command|
 end
 check('convox', 'the timers', convox.fetch('timers').transform_values { |t| t.fetch('command') }, TASKS)
 check('convox', 'update.sh running the release command', read('convox/update.sh').include?("command #{RELEASE}"), true)
+check('convox', 'install.rb running the release command', read('convox/install.rb').include?("'#{RELEASE}'"), true)
+check('convox', "web's health check path", convox.dig('services', 'web', 'health', 'path'),
+      CONTRACT.dig('services', 'web', 'health_checks', 'readiness'))
 
 # aptible
 procfile = read('aptible/Procfile').lines.to_h { |line| line.chomp.split(': ', 2) }

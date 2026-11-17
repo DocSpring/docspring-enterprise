@@ -1,9 +1,14 @@
+# DocSpring Enterprise on Convox. install.rb copies this file to convox.yml, which you then edit and deploy with
+# ./update.sh. Pin a version: add its tag to every image line (enterprise:c648191044). Without one, Convox deploys
+# the latest release. The versions: https://docspring.com/enterprise-releases
 services:
   web:
     image: 691950705664.dkr.ecr.us-east-1.amazonaws.com/docspring/enterprise
     # domain: docspring.example.com
+    # /health/site answers once the app has booted. Don't use /health here: it also checks the database and Redis, so
+    # a short database outage would take every web container out of service at once.
     health:
-      path: ${HEALTH_CHECK_PATH}
+      path: /health/site
       grace: 50
       interval: 5
     command: run_as_deploy puma -C config/puma.rb
