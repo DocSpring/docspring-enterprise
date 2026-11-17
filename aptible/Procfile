@@ -1,0 +1,4 @@
+web: run_as_deploy puma -C config/puma.rb
+worker: run_as_deploy sidekiq
+worker_gj: run_as_deploy good_job
+cron: supercronic /etc/docspring-crontab

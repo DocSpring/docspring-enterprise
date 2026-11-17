@@ -1,0 +1,4 @@
+# Runs before each release's containers start: creates the database schema and the first admin user on a new app,
+# and migrates the database on an upgrade
+before_release:
+  - run_as_deploy rake db:prepare
