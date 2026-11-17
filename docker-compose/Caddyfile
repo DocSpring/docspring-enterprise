@@ -1,0 +1,13 @@
+{$DOCSPRING_DOMAIN_NAME} {
+	# Template uploads and API requests can be large
+	request_body {
+		max_size 110MB
+	}
+	# Requests can run for up to 210 seconds (the Admin API's synchronous imports and exports)
+	reverse_proxy web:4001 {
+		transport http {
+			read_timeout 240s
+			write_timeout 240s
+		}
+	}
+}
