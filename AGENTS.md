@@ -47,7 +47,8 @@ runs all of them (`.github/workflows/ci.yml`).
 - Ask before anything that deletes data or costs money: creating cloud resources, `terraform destroy`,
   `docker compose down -v`, `helm uninstall`, dropping a database.
 - Read the release notes (https://docspring.com/enterprise-releases) before an upgrade, and back up the database
-  first. Migrations only go forward: going back means restoring that backup.
+  first. Migrations keep the previous release working, so going back one release needs no restore; further back, the
+  backup is the only way to undo a migration.
 - The docs at https://docspring.com/docs/enterprise/ are the source of truth for settings and behaviour.
 
 ## Conventions

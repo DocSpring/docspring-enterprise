@@ -5,11 +5,11 @@ EKS cluster, RDS PostgreSQL 17, ElastiCache Redis with TLS and a versioned, encr
 It uses the [convox_installer](https://github.com/DocSpring/convox_installer) gem. The full guide is
 [Install DocSpring on AWS with Convox](https://docspring.com/docs/enterprise/aws-convox/installation/).
 
-| File                 | What it is                                                                                     |
-| -------------------- | ---------------------------------------------------------------------------------------------- |
-| `install.rb`         | The install script. Run it again to resume; finished steps are skipped.                        |
+| File                 | What it is                                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------------------- |
+| `install.rb`         | The install script. Run it again to resume; finished steps are skipped.                             |
 | `convox.example.yml` | The app's services, scheduled tasks and container settings. `install.rb` copies it to `convox.yml`. |
-| `update.sh`          | Deploys `convox.yml`: builds a release, runs the release command with it, then promotes it.    |
+| `update.sh`          | Deploys `convox.yml`: builds a release, runs the release command with it, then promotes it.         |
 
 ## Install
 
