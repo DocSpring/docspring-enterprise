@@ -1,0 +1,5 @@
+.bundle
+convox.yml
+.installer_config*
+.convox/app
+.rack_name

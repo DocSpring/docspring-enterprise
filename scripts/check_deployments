@@ -1,0 +1,116 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Checks that every deployment folder runs what reference/deployment.yml says: each service's command, the release
+# command, the three scheduled tasks and their schedules, and the container capabilities. Plain Ruby (no gems), so it
+# runs anywhere. Renders the Helm chart with `helm template` when helm is installed (CI installs it).
+#
+#   scripts/check_deployments
+
+require 'yaml'
+require 'json'
+require 'open3'
+
+ROOT = File.expand_path('..', __dir__)
+CONTRACT = YAML.load_file(File.join(ROOT, 'reference/deployment.yml'))
+
+SERVICES = CONTRACT.fetch('services').transform_values { |s| s.fetch('command') }
+RELEASE = CONTRACT.fetch('release_command')
+TASKS = CONTRACT.fetch('scheduled_tasks').transform_values { |t| t.fetch('command') }
+CAPS_ADD = CONTRACT.dig('container', 'capabilities', 'add').sort
+CAPS_RECOMMENDED = CONTRACT.dig('container', 'capabilities', 'recommended_add').sort
+
+@failures = []
+
+def check(folder, what, actual, expected)
+  return if actual == expected
+
+  @failures << "#{folder}: #{what} is #{actual.inspect}, but reference/deployment.yml says #{expected.inspect}"
+end
+
+# Every required capability, and no others than the recommended ones (a platform may not allow those)
+def check_caps(folder, what, actual)
+  actual = Array(actual).sort
+  return if (CAPS_ADD - actual).empty? && (actual - CAPS_ADD - CAPS_RECOMMENDED).empty?
+
+  @failures << "#{folder}: #{what} are #{actual.inspect}, but reference/deployment.yml says #{CAPS_ADD.inspect}, " \
+               "plus #{CAPS_RECOMMENDED.inspect} where the platform allows"
+end
+
+def words(command) = Array(command).join(' ').split.join(' ')
+
+def read(path) = File.read(File.join(ROOT, path))
+
+# docker-compose
+compose = YAML.load(read('docker-compose/compose.yaml'), aliases: true)
+SERVICES.each do |name, command|
+  check('docker-compose', "#{name}'s command", words(compose.dig('services', name, 'command')), command)
+  check_caps('docker-compose', "#{name}'s cap_add", compose.dig('services', name, 'cap_add'))
+end
+check('docker-compose', "release's command", words(compose.dig('services', 'release', 'command')).include?(RELEASE), true)
+schedule = read('docker-compose/install-schedule.sh')
+TASKS.each do |name, command|
+  check('docker-compose', "install-schedule.sh running #{command}",
+        schedule.include?("rake timers:%s") && schedule.include?("' #{name}"), true)
+end
+
+# convox
+convox = YAML.load_file(File.join(ROOT, 'convox/convox.example.yml'))
+SERVICES.each do |name, command|
+  service = convox.dig('services', name.tr('_', '-'))
+  check('convox', "#{name}'s command", words(service&.fetch('command')), command)
+  check_caps('convox', "#{name}'s capabilities", service&.dig('securityContext', 'capabilities', 'add'))
+end
+check('convox', 'the timers', convox.fetch('timers').transform_values { |t| t.fetch('command') }, TASKS)
+check('convox', 'update.sh running the release command', read('convox/update.sh').include?("command #{RELEASE}"), true)
+
+# aptible
+procfile = read('aptible/Procfile').lines.to_h { |line| line.chomp.split(': ', 2) }
+SERVICES.each { |name, command| check('aptible', "Procfile's #{name}", procfile[name], command) }
+check('aptible', '.aptible.yml before_release', YAML.load(read('aptible/.aptible.yml'))['before_release'], [RELEASE])
+crontab = read('aptible/crontab').lines.reject { |l| l.start_with?('#') || l.strip.empty? }.map { |l| l.split(' ', 6).last.strip }
+check('aptible', 'the crontab', crontab.sort, TASKS.values.sort)
+
+# kubernetes: render the chart and read its objects
+if system('helm version > /dev/null 2>&1')
+  chart = File.join(ROOT, 'kubernetes/docspring-enterprise')
+  values = File.join(ROOT, 'kubernetes/docspring-enterprise/ci/check-values.yaml')
+  args = ['helm', 'template', 'docspring', chart]
+  args += ['-f', values] if File.exist?(values)
+  out, err, status = Open3.capture3(*args)
+  if status.success?
+    docs = YAML.load_stream(out).compact
+    containers = lambda do |doc|
+      spec = doc.dig('spec', 'jobTemplate', 'spec', 'template', 'spec') || doc.dig('spec', 'template', 'spec') || {}
+      spec.fetch('containers', [])
+    end
+    commands = docs.flat_map { |doc| containers.call(doc).map { |c| words(Array(c['command']) + Array(c['args'])) } }
+    (SERVICES.values + [RELEASE] + TASKS.values).each do |command|
+      check('kubernetes', "a container running #{command}", commands.include?(command), true)
+    end
+    docs.each do |doc|
+      containers.call(doc).each do |c|
+        check_caps('kubernetes', "#{doc['kind']}/#{doc.dig('metadata', 'name')}'s capabilities",
+                   c.dig('securityContext', 'capabilities', 'add'))
+      end
+    end
+  else
+    @failures << "kubernetes: helm template failed: #{err}"
+  end
+else
+  warn 'helm not installed: skipping the Kubernetes chart'
+end
+
+# aws-ecs: the commands are in the module's task definitions
+ecs = Dir[File.join(ROOT, 'aws-ecs/modules/**/*.tf')].map { |f| File.read(f) }.join("\n")
+(SERVICES.values + [RELEASE] + TASKS.values).each do |command|
+  quoted = command.split.map { |w| %("#{w}") }.join(', ')
+  check('aws-ecs', "a task running #{command}", ecs.include?(quoted) || ecs.include?(command), true)
+end
+
+if @failures.empty?
+  puts 'Every deployment matches reference/deployment.yml'
+else
+  puts @failures
+  exit 1
+end

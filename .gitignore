@@ -1,5 +1,7 @@
-.bundle
-convox.yml
-.installer_config*
-.convox/app
-.rack_name
+.env
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfvars
+!*.tfvars.example
+.DS_Store

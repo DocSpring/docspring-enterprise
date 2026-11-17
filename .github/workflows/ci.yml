@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: Every folder matches reference/deployment.yml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - run: scripts/check_deployments
+
+  docker-compose:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docker-compose
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compose file
+        run: ./setup.sh > /dev/null && docker compose config --quiet && rm .env
+      - name: Shell scripts
+        run: shellcheck *.sh
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kubernetes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: Install kubeconform
+        run: |
+          curl -fsSL -o /tmp/kubeconform.tar.gz \
+            https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          tar -xzf /tmp/kubeconform.tar.gz -C /usr/local/bin kubeconform
+      - name: Lint and validate the chart
+        run: ./scripts/validate
+
+  aws-ecs:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aws-ecs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+      - run: terraform fmt -check -recursive
+      - working-directory: aws-ecs/example
+        run: terraform init -backend=false -input=false && terraform validate
+      - run: tflint --init && tflint --recursive
+      - run: shellcheck scripts/*
+
+  convox:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: convox
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ruby/setup-ruby@4e97ecde5048e1e0816923020652678063ffbf65 # v1.339.0
+        with:
+          ruby-version: '3.4'
+      - run: ruby -c install.rb
+      - run: shellcheck *.sh
+
+  aptible:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aptible
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The crontab parses
+        run: |
+          docker run --rm -v "$PWD/crontab:/crontab:ro" --entrypoint sh alpine:3.22 -c \
+            'apk add --no-cache supercronic > /dev/null && supercronic -test /crontab'

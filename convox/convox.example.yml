@@ -6,7 +6,12 @@ services:
       path: ${HEALTH_CHECK_PATH}
       grace: 50
       interval: 5
-    command: run_command deploy DATABASE_URL foreman start -m web=1
+    command: run_as_deploy puma -C config/puma.rb
+    # Requests can run for up to 210 seconds (the Admin API's synchronous imports and exports), and Puma finishes them
+    # when it stops
+    timeout: 240
+    termination:
+      grace: 240
     deployment:
       minimum: 50
       maximum: 200
@@ -21,16 +26,15 @@ services:
       - "*"
       - WEB_CONCURRENCY=2
       - RAILS_MAX_THREADS=5
-      - REQUEST_TIMEOUT=30
       - FORCE_SSL=true
       - PORT=4001
     port: 4001
     ingressAnnotations:
       - nginx.ingress.kubernetes.io/proxy-buffer-size=32k
-    # No privileged containers. run_command starts as root with only the capabilities it needs: NET_ADMIN to add the
-    # iptables rule that blocks the cloud metadata address, and SETUID and SETGID to switch to the deploy user. The app
-    # then runs as deploy with no capabilities. Needs Convox 3.24.10 or later. worker and command use the same
-    # securityContext.
+    # No privileged containers. run_as_deploy starts as root with only the capabilities it needs: NET_ADMIN to add the
+    # iptables rule that blocks the cloud metadata address, SETUID and SETGID to switch to the deploy user, and KILL so
+    # a stop signal reaches the app. The app then runs as deploy with no capabilities. Needs Convox
+    # 3.24.10 or later. worker, worker-gj and command use the same securityContext.
     securityContext:
       allowPrivilegeEscalation: false
       capabilities:
@@ -40,17 +44,20 @@ services:
           - NET_ADMIN
           - SETUID
           - SETGID
+          - KILL
       seccompProfile: RuntimeDefault
 
   worker:
     image: 691950705664.dkr.ecr.us-east-1.amazonaws.com/docspring/enterprise
-    command: run_command deploy DATABASE_URL foreman start -m worker=1
+    command: run_as_deploy sidekiq
+    termination:
+      grace: 60
     deployment:
       minimum: 50
       maximum: 200
     scale:
-      memory: 2000
-      cpu: 700
+      memory: 3072
+      cpu: 1000
       count: 3-6
       targets:
         cpu: 90
@@ -66,6 +73,35 @@ services:
           - NET_ADMIN
           - SETUID
           - SETGID
+          - KILL
+      seccompProfile: RuntimeDefault
+
+  # GoodJob: account exports and imports
+  worker-gj:
+    image: 691950705664.dkr.ecr.us-east-1.amazonaws.com/docspring/enterprise
+    command: run_as_deploy good_job
+    termination:
+      grace: 60
+    deployment:
+      minimum: 0
+      maximum: 100
+    scale:
+      memory: 1024
+      cpu: 250
+      count: 1
+    environment:
+      - "*"
+      - FORCE_SSL=true
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+        add:
+          - NET_ADMIN
+          - SETUID
+          - SETGID
+          - KILL
       seccompProfile: RuntimeDefault
 
   command:
@@ -86,10 +122,20 @@ services:
           - NET_ADMIN
           - SETUID
           - SETGID
+          - KILL
       seccompProfile: RuntimeDefault
 
+# The image decides what each of these runs, so a release can add or remove scheduled tasks without a change here
 timers:
-  update-submissions:
+  hourly:
+    schedule: 15 * * * ?
+    command: run_as_deploy rake timers:hourly
+    service: command
+  daily:
     schedule: 0 3 * * ?
-    command: run_command deploy DATABASE_URL rake submissions:expire_overdue_submissions
+    command: run_as_deploy rake timers:daily
+    service: command
+  weekly:
+    schedule: 0 4 * * 0
+    command: run_as_deploy rake timers:weekly
     service: command
