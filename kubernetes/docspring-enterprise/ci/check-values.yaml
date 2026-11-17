@@ -1,0 +1,9 @@
+# The values scripts/validate and ../scripts/check_deployments render the chart with: the required settings, with
+# placeholders. Not for installs.
+domain: docspring.example.com
+secrets:
+  license: placeholder
+  databaseUrl: postgres://docspring:password@postgres:5432/docspring
+  redisUrl: redis://redis:6379/0
+  secretKeyBase: placeholder
+  submissionDataEncryptionKey: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

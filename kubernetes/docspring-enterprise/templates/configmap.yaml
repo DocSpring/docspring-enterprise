@@ -1,0 +1,9 @@
+{{- include "docspring.validate" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "docspring.configMapName" . }}
+  labels:
+    {{- include "docspring.labels" . | nindent 4 }}
+data:
+  {{- include "docspring.configData" . | trim | nindent 2 }}

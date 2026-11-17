@@ -1,0 +1,24 @@
+{{- range $key := list "web" "worker" "worker_gj" }}
+{{- $cfg := index $.Values $key }}
+{{- if and $cfg.enabled $cfg.pdb.enabled }}
+{{- $component := replace "_" "-" $key }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "docspring.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "docspring.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  {{- if hasKey $cfg.pdb "minAvailable" }}
+  minAvailable: {{ $cfg.pdb.minAvailable }}
+  {{- else }}
+  maxUnavailable: {{ $cfg.pdb.maxUnavailable }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "docspring.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $component }}
+{{- end }}
+{{- end }}

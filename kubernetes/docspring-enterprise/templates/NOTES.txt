@@ -1,0 +1,47 @@
+DocSpring Enterprise {{ include "docspring.imageTag" . }} is installed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+{{- $url := printf "%s://%s" (ternary "https" "http" .Values.forceSsl) .Values.domain }}
+{{- $fullname := include "docspring.fullname" . }}
+
+{{- if .Values.release.enabled }}
+
+The release Job ran `{{ .Values.release.command }}` before the pods started. Its logs:
+  kubectl logs -n {{ .Release.Namespace }} job/{{ $fullname }}-release
+{{- end }}
+
+Check the pods:
+  kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
+
+{{- if or .Values.ingress.enabled .Values.httpRoute.enabled }}
+
+Open {{ $url }} once its DNS record points at your load balancer or Gateway:
+{{- if .Values.ingress.enabled }}
+  kubectl get ingress -n {{ .Release.Namespace }} {{ $fullname }}
+{{- end }}
+{{- if .Values.httpRoute.enabled }}
+  kubectl get httproute -n {{ .Release.Namespace }} {{ $fullname }}
+{{- end }}
+{{- else }}
+
+There's no Ingress or HTTPRoute (ingress.enabled and httpRoute.enabled are false). Point your load balancer at the
+Service {{ $fullname }}-web, port {{ .Values.service.port }}, then open {{ $url }}.
+
+To check that the web server answers without a load balancer:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ $fullname }}-web 8080:{{ .Values.service.port }}
+  curl -H "Host: {{ .Values.domain }}" http://localhost:8080/health
+{{- end }}
+
+{{ if .Values.secrets.adminEmail -}}
+Sign in as {{ .Values.secrets.adminEmail }} with the password in secrets.adminPassword, and change it.
+{{- else if .Values.secrets.existingSecret -}}
+Sign in with DOCSPRING_ADMIN_EMAIL and DOCSPRING_ADMIN_PASSWORD from the Secret {{ .Values.secrets.existingSecret }},
+and change the password.
+{{- else -}}
+Sign in as an existing admin user. secrets.adminEmail isn't set, so if the database was empty, no admin user was
+created. To create one, set secrets.adminEmail and secrets.adminPassword, run helm upgrade, then:
+  kubectl exec -n {{ .Release.Namespace }} deploy/{{ $fullname }}-web -- run_as_deploy rake db:seed
+{{- end }}
+The admin dashboard is at {{ $url }}/admin
+
+Upgrades: set image.tag to the new release, then run helm upgrade with a --timeout longer than its migrations take.
+Migrations only go forward: before you roll back with `helm rollback`, check with DocSpring support that the older
+release works with the newer database schema. Releases: https://docspring.com/enterprise-releases

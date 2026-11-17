@@ -1,0 +1,33 @@
+{{- /* web, worker and worker_gj: the services in reference/deployment.yml */}}
+{{- range $key := list "web" "worker" "worker_gj" }}
+{{- $cfg := index $.Values $key }}
+{{- if $cfg.enabled }}
+{{- $component := replace "_" "-" $key }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "docspring.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "docspring.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  {{- if not $cfg.autoscaling.enabled }}
+  replicas: {{ $cfg.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  {{- with $cfg.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "docspring.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $component }}
+  template:
+    metadata:
+      {{- include "docspring.podMetadata" (dict "root" $ "cfg" $cfg "component" $component "hook" false) | trim | nindent 6 }}
+    spec:
+      {{- include "docspring.podSpec" (dict "root" $ "cfg" $cfg "component" $component "hook" false "web" (eq $key "web") "directDb" (eq $key "worker_gj") "spread" true) | trim | nindent 6 }}
+{{- end }}
+{{- end }}

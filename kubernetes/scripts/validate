@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Lints the chart and checks every rendered object against the Kubernetes API schemas: with the required values,
+# the example values, an existing Secret, everything optional turned on, and without the metadata firewall. Static
+# checks only. Needs helm and kubeconform. CI runs it; run it from anywhere.
+set -euo pipefail
+
+cd "$(dirname "$0")/../docspring-enterprise"
+K=(kubeconform -strict -summary -kubernetes-version "${KUBERNETES_VERSION:-1.33.0}")
+CRDS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+
+helm lint . --strict -f ci/check-values.yaml
+helm lint . --strict -f values.example.yaml
+helm template t . -f ci/check-values.yaml | "${K[@]}"
+helm template t . -f values.example.yaml | "${K[@]}"
+helm template t . -f ci/check-values.yaml --set metadataFirewall=false --set networkPolicy.enabled=true | "${K[@]}"
+helm template t . --set domain=docspring.example.com --set secrets.existingSecret=env | "${K[@]}"
+helm template t . -f values.example.yaml --set networkPolicy.enabled=true --set worker_gj.autoscaling.enabled=true \
+  --set httpRoute.enabled=true --set 'httpRoute.parentRefs[0].name=gw' |
+  "${K[@]}" -schema-location default -schema-location "$CRDS"
+
+# A missing required value stops with a message that says what to set
+if out="$(helm template t . 2>&1)"; then
+  echo 'Rendering without the required values should fail' >&2
+  exit 1
+fi
+grep -q 'domain is required' <<< "$out" || {
+  echo "Unexpected error without the required values: $out" >&2
+  exit 1
+}
+echo 'The chart is valid'

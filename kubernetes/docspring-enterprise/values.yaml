@@ -1,0 +1,480 @@
+# Values for the DocSpring Enterprise chart.
+#
+# The settings you must give are marked REQUIRED. Everything else has a working default. values.example.yaml shows a
+# typical install on Amazon EKS, and ../README.md walks through an install.
+#
+# The chart doesn't run PostgreSQL or Redis: point it at your own (a managed service, or an operator in your cluster).
+
+# -- Overrides the chart name in resource names and labels.
+nameOverride: ""
+# -- Overrides the full name (normally "<release>-docspring-enterprise", or just the release name when it already
+# contains "docspring-enterprise"). Cut to 40 characters, so the CronJobs' Job names fit Kubernetes' limits.
+fullnameOverride: ""
+
+# -- Labels added to every resource the chart creates.
+commonLabels: {}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Image
+# ---------------------------------------------------------------------------------------------------------------------
+image:
+  # Docker Hub. DocSpring also publishes the same image to Amazon ECR:
+  #   691950705664.dkr.ecr.us-east-1.amazonaws.com/docspring/enterprise
+  # Both registries are private: DocSpring sends you their credentials with your license key.
+  repository: docspringcom/docspring-enterprise
+  # -- The release to run, such as "c648191044" (always quote it). Empty means the chart's appVersion. Pin it in
+  # production, so a newer chart version doesn't upgrade DocSpring until you choose to. The image is multi-arch
+  # (linux/amd64 and linux/arm64): each node pulls its own architecture.
+  tag: ""
+  # -- A digest (sha256:...) to run instead of the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# -- Existing image pull Secrets (type kubernetes.io/dockerconfigjson), as names or {name: ...}. Create one with:
+#   kubectl create secret docker-registry docspring-registry --docker-server=https://index.docker.io/v1/ \
+#     --docker-username=<username> --docker-password=<password>
+imagePullSecrets: []
+# - name: docspring-registry
+
+# Or let the chart create the pull Secret from these credentials.
+imageCredentials:
+  create: false
+  # https://index.docker.io/v1/ for Docker Hub, or 691950705664.dkr.ecr.us-east-1.amazonaws.com for ECR
+  registry: https://index.docker.io/v1/
+  username: ""
+  password: ""
+  email: ""
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------------------------------------------------------
+
+# -- REQUIRED. The host name people use to reach DocSpring, such as docspring.example.com, without https://.
+# Sets DOCSPRING_DOMAIN_NAME, and is the default host for the Ingress and the HTTPRoute.
+domain: ""
+
+# -- Generates https URLs and redirects the app to HTTPS (DOCSPRING_FORCE_SSL). Leave it on when your load balancer
+# or Ingress terminates TLS, which it should.
+forceSsl: true
+
+# -- Other settings that aren't secret, as environment variables in a ConfigMap that every container loads. Every
+# setting is listed at https://docspring.com/docs/enterprise/configuration/environment-variables/
+# Values must be strings: quote numbers and booleans. Put passwords, keys and tokens in secrets.extra instead.
+env: {}
+  # File storage in S3. Without DOCSPRING_AWS_ACCESS_KEY_ID and its secret, DocSpring uses the pod's IAM role (IRSA
+  # or EKS Pod Identity, see serviceAccount below).
+  # DOCSPRING_AWS_UPLOADS_S3_BUCKET: docspring-uploads
+  # DOCSPRING_AWS_UPLOADS_S3_REGION: us-east-1
+  # Email
+  # DOCSPRING_FROM_EMAIL: docspring@example.com
+  # DOCSPRING_SMTP_SERVER: smtp.example.com
+  # DOCSPRING_SMTP_PORT: "587"
+  # DOCSPRING_SMTP_USERNAME: docspring
+  # DOCSPRING_TIMEZONE: UTC
+
+# -- Extra environment variables for every container, as Kubernetes EnvVar objects (for valueFrom).
+extraEnv: []
+# -- Extra envFrom sources for every container, such as a Secret managed by External Secrets.
+extraEnvFrom: []
+
+# The secret settings, in a Secret that every container loads.
+secrets:
+  # -- Use a Secret you manage yourself (with kubectl, External Secrets, Sealed Secrets or Vault) instead of the
+  # values below. Its keys are the environment variable names: DOCSPRING_LICENSE, DATABASE_URL, REDIS_URL,
+  # SECRET_KEY_BASE, DOCSPRING_SUBMISSION_DATA_ENCRYPTION_KEY, and on a first install DOCSPRING_ADMIN_EMAIL and
+  # DOCSPRING_ADMIN_PASSWORD. Create it before you install: the release Job reads it before anything else exists.
+  # When it's set, leave every other value in this section empty.
+  existingSecret: ""
+
+  # -- REQUIRED. Your DocSpring Enterprise license key (DOCSPRING_LICENSE).
+  license: ""
+  # -- REQUIRED. postgres://USER:PASSWORD@HOST:5432/DATABASE. PostgreSQL 14 or later (17 recommended).
+  databaseUrl: ""
+  # -- A direct connection (not through a pooler), for when databaseUrl goes through PgBouncer in transaction mode.
+  # GoodJob (worker_gj) and the release Job (migrations) then connect with it instead. Stored as DATABASE_URL_DIRECT
+  # (with secrets.existingSecret, add that key to your Secret). Leave it empty when databaseUrl is already direct.
+  databaseUrlDirect: ""
+  # -- REQUIRED. redis://HOST:6379/0, or rediss:// for TLS. Redis 6.2 or later.
+  redisUrl: ""
+  # -- REQUIRED. From `openssl rand -hex 64`. Changing it signs everyone out.
+  secretKeyBase: ""
+  # -- REQUIRED. 64 hex characters, from `openssl rand -hex 32` (DOCSPRING_SUBMISSION_DATA_ENCRYPTION_KEY). It
+  # encrypts stored data: never change or lose it, and keep a copy somewhere safe.
+  submissionDataEncryptionKey: ""
+  # -- The first admin user, which the release Job creates on an empty database. Needed on a first install; you can
+  # remove them afterwards. Change the password after you sign in.
+  adminEmail: ""
+  adminPassword: ""
+  # -- Other secret settings, such as DOCSPRING_SMTP_PASSWORD, DOCSPRING_AWS_ACCESS_KEY_SECRET or
+  # DOCSPRING_ADMIN_API_TOKEN.
+  extra: {}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Pod defaults, for every component, the release Job and the scheduled tasks. A component's own nodeSelector,
+# tolerations or affinity replaces these (it doesn't merge with them).
+# ---------------------------------------------------------------------------------------------------------------------
+
+# -- For example, to run on arm64 (Graviton, Ampere or Axion) nodes only:
+#   nodeSelector:
+#     kubernetes.io/arch: arm64
+nodeSelector: {}
+tolerations: []
+affinity: {}
+# -- Annotations and labels for every pod.
+podAnnotations: {}
+podLabels: {}
+priorityClassName: ""
+
+# -- The pod securityContext. fsGroup 9000 is the image's `deploy` group: the app runs as `deploy`, and it needs to
+# read the AWS web identity token files that IRSA and EKS Pod Identity mount, which Kubernetes makes readable to
+# fsGroup only. The container securityContext is fixed by the chart (see templates/_helpers.tpl).
+podSecurityContext:
+  fsGroup: 9000
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+# -- Gives each container NET_ADMIN, so run_as_deploy can block the cloud metadata address (169.254.169.254) and
+# nothing in the app can read the node's cloud credentials. NET_ADMIN needs the namespace's Pod Security level to be
+# `privileged` (`baseline` rejects it). Set false where you can't allow it, and turn on networkPolicy, which blocks
+# that address instead. Without either, run_as_deploy logs a warning and carries on.
+metadataFirewall: true
+
+# -- Spread each component's pods across nodes and zones (soft: pods still schedule when they can't be spread).
+# A component's own topologySpreadConstraints replace these.
+topologySpread:
+  enabled: true
+  whenUnsatisfiable: ScheduleAnyway
+  topologyKeys:
+    - kubernetes.io/hostname
+    - topology.kubernetes.io/zone
+
+# -- Extra volumes and mounts for every container.
+extraVolumes: []
+extraVolumeMounts: []
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Components. The commands come from reference/deployment.yml in the docspring_enterprise repository: words
+# separated by spaces, without shell quoting. Don't change them unless DocSpring support asks you to.
+# ---------------------------------------------------------------------------------------------------------------------
+
+# The web server (Puma), on port 4001.
+web:
+  enabled: true
+  command: run_as_deploy puma -C config/puma.rb
+  # -- Ignored while autoscaling is on.
+  replicas: 2
+  # The memory limit matters: the web server restarts its biggest worker gracefully when the container passes 80%
+  # of it (DOCSPRING_PUMA_WORKER_MEMORY_RESTART_PERCENT). No CPU limit by default, so Rails boots and PDFs render
+  # without throttling; add one if your cluster requires it.
+  resources:
+    requests:
+      cpu: 1000m
+      memory: 1536Mi
+    limits:
+      memory: 1536Mi
+  # -- Environment variables for the web containers only, such as WEB_CONCURRENCY (default 2) and
+  # RAILS_MAX_THREADS (default 5).
+  env: {}
+  # -- Seconds a pod gets to finish its requests after it's told to stop: the preStop sleep, plus up to 215 seconds
+  # for a request that's still running (Enterprise requests can run for 210).
+  terminationGracePeriodSeconds: 240
+  # -- Seconds a stopping pod keeps serving, so load balancers stop sending it requests before it shuts down.
+  # 0 turns it off.
+  preStopSleepSeconds: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  # /health/site answers once Rails has booted. /health also checks the database, Redis and the Rails cache: use it
+  # for uptime monitoring, not readiness, or a database blip takes every pod out of service at once.
+  startupProbe:
+    httpGet:
+      path: /health/site
+      port: http
+    periodSeconds: 5
+    timeoutSeconds: 5
+    # Up to 5 minutes for a cold boot
+    failureThreshold: 60
+  livenessProbe:
+    httpGet:
+      path: /health/site
+      port: http
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+  readinessProbe:
+    httpGet:
+      path: /health/site
+      port: http
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    # -- Optional. Memory is a poor signal for Ruby (it rarely drops after a busy spell), so it's off by default.
+    targetMemoryUtilizationPercentage: null
+    # -- HPA scaling behavior (autoscaling/v2), passed through as it is.
+    behavior: {}
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+
+# Sidekiq: generates PDFs, runs the document tools (Chromium, LibreOffice, the PDF and image tools), sends email and
+# webhooks.
+worker:
+  enabled: true
+  command: run_as_deploy sidekiq
+  replicas: 2
+  resources:
+    requests:
+      cpu: 1000m
+      memory: 3072Mi
+    limits:
+      memory: 3072Mi
+  # -- Such as DOCSPRING_SIDEKIQ_CONCURRENCY (jobs per worker, default 3).
+  env: {}
+  # -- Sidekiq finishes or requeues its jobs when it's told to stop.
+  terminationGracePeriodSeconds: 60
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  # -- Sidekiq has no HTTP port; the container exits when the process does. Add probes here if you want them.
+  startupProbe: {}
+  livenessProbe: {}
+  readinessProbe: {}
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: null
+    behavior: {}
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+
+# GoodJob: account exports and imports (the Admin API). Needs a direct database connection, not a PgBouncer
+# transaction pool (see secrets.databaseUrlDirect).
+worker_gj:
+  enabled: true
+  command: run_as_deploy good_job
+  replicas: 1
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1024Mi
+    limits:
+      memory: 1024Mi
+  # -- Such as GOOD_JOB_MAX_THREADS (default 3).
+  env: {}
+  terminationGracePeriodSeconds: 60
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  startupProbe: {}
+  livenessProbe: {}
+  readinessProbe: {}
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 2
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: null
+    behavior: {}
+  pdb:
+    enabled: false
+    maxUnavailable: 1
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The release command: a Helm hook Job that runs before every install and upgrade goes live. On a first install it
+# loads the database schema and creates the admin user; on an upgrade it runs the new release's migrations. It's safe
+# to run again. If it fails, Helm stops the install or upgrade and the running pods carry on with the old release.
+# Give `helm install` and `helm upgrade` a --timeout longer than the migrations take (such as --timeout 30m): the
+# default is 5 minutes.
+# ---------------------------------------------------------------------------------------------------------------------
+release:
+  enabled: true
+  command: run_as_deploy rake db:prepare
+  # -- Retries after a failed run.
+  backoffLimit: 2
+  # -- The longest a run (with its retries) can take.
+  activeDeadlineSeconds: 3600
+  # -- How long the finished Job and its pod (with its logs) stay before Kubernetes deletes them.
+  ttlSecondsAfterFinished: 86400
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1536Mi
+    limits:
+      memory: 1536Mi
+  env: {}
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Scheduled tasks. The image decides what each bucket runs, so a new release can add or remove tasks without a
+# change here. Any time works, as long as each runs on its schedule. concurrencyPolicy is always Forbid: a run doesn't
+# start while the last one is still going.
+# ---------------------------------------------------------------------------------------------------------------------
+scheduledTasks:
+  enabled: true
+  # -- The time zone for the schedules (an IANA name).
+  timeZone: Etc/UTC
+  # -- Pauses every scheduled task, such as during maintenance.
+  suspend: false
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # -- Retries after a failed run. 0 leaves the retry to the next scheduled run.
+  backoffLimit: 0
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1536Mi
+    limits:
+      memory: 1536Mi
+  env: {}
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+  tasks:
+    hourly:
+      enabled: true
+      command: run_as_deploy rake timers:hourly
+      schedule: '15 * * * *'
+      # -- A run that can't start within this many seconds of its time (the cluster was down, say) is skipped.
+      startingDeadlineSeconds: 600
+      # -- A run is stopped after this long, so a stuck run can't block the next ones for ever.
+      activeDeadlineSeconds: 10800
+    daily:
+      enabled: true
+      command: run_as_deploy rake timers:daily
+      schedule: '0 3 * * *'
+      startingDeadlineSeconds: 3600
+      activeDeadlineSeconds: 43200
+    weekly:
+      enabled: true
+      command: run_as_deploy rake timers:weekly
+      schedule: '0 4 * * 0'
+      startingDeadlineSeconds: 3600
+      activeDeadlineSeconds: 86400
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Service account. DocSpring doesn't call the Kubernetes API, so the token isn't mounted. Annotate it for IRSA so the
+# pods reach S3 (and the optional Lambda functions) without access keys, or create an EKS Pod Identity association
+# for its name.
+# ---------------------------------------------------------------------------------------------------------------------
+serviceAccount:
+  create: true
+  # -- The name. Empty means the full name when create is true, and "default" when it's false.
+  name: ""
+  annotations: {}
+  # eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/docspring-enterprise
+  automountServiceAccountToken: false
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Networking
+# ---------------------------------------------------------------------------------------------------------------------
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+# Uploads can be up to about 100 MB, and some Admin API requests (account imports and exports) take up to 210 seconds,
+# so raise your Ingress controller's body size limit and timeouts. ../README.md lists the annotations for common
+# controllers.
+ingress:
+  enabled: false
+  # -- Such as alb, nginx or traefik.
+  className: ""
+  annotations: {}
+    # cert-manager.io/cluster-issuer: letsencrypt
+  # -- Host names. Empty means [domain]. Add DOCSPRING_APP_DOMAIN_NAME, DOCSPRING_API_DOMAIN_NAME or
+  # DOCSPRING_ADMIN_DOMAIN_NAME here if you set them to other names.
+  hosts: []
+  path: /
+  pathType: Prefix
+  # -- TLS, such as [{secretName: docspring-tls, hosts: [docspring.example.com]}]. With cert-manager, the annotation
+  # above fills secretName. Leave it empty when the load balancer has the certificate (an ALB with ACM).
+  tls: []
+
+# Gateway API (gateway.networking.k8s.io/v1), instead of or as well as the Ingress. The Gateway itself is yours: name
+# it in parentRefs. Body size limits and timeouts are set on the Gateway implementation's own policy resources.
+httpRoute:
+  enabled: false
+  annotations: {}
+  # -- REQUIRED when enabled, such as [{name: main-gateway, namespace: gateway-system, sectionName: https}].
+  parentRefs: []
+  # -- Empty means [domain].
+  hostnames: []
+  # -- HTTPRoute rule timeouts, such as {request: 240s}. Your implementation must support them.
+  timeouts: {}
+
+# Off by default. When on: only the web pods accept connections (on port 4001, from the peers in ingress.from), and
+# the pods can reach only DNS, PostgreSQL, Redis, SMTP and HTTPS. Webhooks to URLs on other ports, and the EKS Pod
+# Identity agent, need rules in egress.extra. Needs a CNI that enforces NetworkPolicy.
+networkPolicy:
+  enabled: false
+  ingress:
+    # -- Who can reach the web pods, as NetworkPolicyPeer objects, such as your Ingress controller's namespace.
+    # Empty means anyone.
+    from: []
+    # - namespaceSelector:
+    #     matchLabels:
+    #       kubernetes.io/metadata.name: ingress-nginx
+  egress:
+    # -- DNS, to any namespace on port 53.
+    dns: true
+    # -- Where PostgreSQL and Redis are, as NetworkPolicyPeer objects. Empty means any address on that port.
+    postgres:
+      port: 5432
+      to: []
+    redis:
+      port: 6379
+      to: []
+    smtp:
+      enabled: true
+      ports: [25, 465, 587]
+    # -- HTTPS to any address except the cloud metadata address (the license check at api.docspring.com, S3, email
+    # APIs, webhooks).
+    https: true
+    # -- Extra NetworkPolicyEgressRule objects. For EKS Pod Identity:
+    #   - to: [{ipBlock: {cidr: 169.254.170.23/32}}]
+    #     ports: [{port: 80, protocol: TCP}]
+    extra: []
