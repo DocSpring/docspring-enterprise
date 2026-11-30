@@ -73,7 +73,7 @@ https://docspring.com/docs/enterprise/scheduled-tasks/.
 
 | Symptom                                                           | Look at                                                                                                                                                                                                                                                 |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Submissions fail with "Your DocSpring license is no longer valid" | The install can't reach `https://api.docspring.com` (it's disabled 30 days after the first failed check; the admin pages show a banner first), or the license was revoked. Check outbound HTTPS from the containers, then contact support@docspring.com |
+| Submissions fail with "Your DocSpring license is no longer valid" | The install can't reach `https://api.docspring.com` (it's disabled 30 days after its last passing check; the admin pages show a banner first), or the license was revoked. Check outbound HTTPS from the containers, then contact support@docspring.com |
 | PDFs stay pending                                                 | Is `worker` running and healthy? Sidekiq's queues and retries; the worker's logs                                                                                                                                                                        |
 | Account exports or imports stay queued                            | Is `worker_gj` running? It needs a direct database connection, not a pgbouncer transaction pool                                                                                                                                                         |
 | Uploads fail in the browser                                       | The bucket's CORS rule allows the install's origin (https://docspring.com/docs/enterprise/requirements/)                                                                                                                                                |
@@ -89,7 +89,8 @@ user send them to support@docspring.com.
 
 - Back up the database (managed snapshots or point-in-time recovery, or `pg_dump`) and the bucket (versioning), and
   keep the encryption key and `SECRET_KEY_BASE` somewhere separate. Back up Redis with them: it holds the job queues,
-  and a database restored without them has submissions that stay pending. On a managed Redis, turn on its snapshots;
-  Docker Compose's `backup.sh` saves it, and `docker-compose/README.md` restores it.
+  and a database restored without them has submissions that stay pending. Stop `worker` (Sidekiq) while you back up
+  the database and Redis, so a job can't finish between the two, then start it again. Docker Compose's `backup.sh`
+  does all of that, and `docker-compose/README.md` restores it.
 - `web` and `worker` scale out to any number of containers; one `worker_gj` is enough. Sizes are at
   https://docspring.com/docs/enterprise/requirements/#cpu-and-memory.

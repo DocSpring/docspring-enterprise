@@ -90,7 +90,8 @@ the minute or so the restart takes.
 ## Back up
 
 `./backup.sh` writes a database dump, a copy of Redis (the job queues) and, without a bucket, the uploads volume to
-`./backups`, and keeps the last 14 of each. Run it from cron and copy `./backups` off the server. Keep a copy of `.env`
+`./backups`, and keeps the last 14 of each. It stops the `worker` service while it copies them, so the copies match,
+and starts it again after; the site stays up. Run it from cron and copy `./backups` off the server. Keep a copy of `.env`
 somewhere safe too: without `DOCSPRING_SUBMISSION_DATA_ENCRYPTION_KEY`, the encrypted data in a backup can't be read.
 
 ## Restore
