@@ -129,8 +129,8 @@ kubectl create secret generic docspring-env -n docspring \
   --from-literal=DOCSPRING_ADMIN_PASSWORD='...'
 ```
 
-Add `DATABASE_URL_DIRECT` when `DATABASE_URL` goes through PgBouncer in transaction mode: GoodJob and the release
-Job connect with it instead. The pods don't restart when you change a Secret you manage: run
+Add `DATABASE_URL_DIRECT` when `DATABASE_URL` goes through PgBouncer in transaction mode: GoodJob, the release Job
+and the scheduled tasks connect with it instead. The pods don't restart when you change a Secret you manage: run
 `kubectl rollout restart deployment -n docspring -l app.kubernetes.io/instance=docspring-enterprise` afterwards.
 
 #### Registry credentials
@@ -174,8 +174,8 @@ kubectl exec -n docspring deploy/docspring-enterprise-web -- run_as_deploy rake 
 ```
 
 Point your DNS record at the load balancer, open `https://<your domain>` and sign in with the admin email and
-password. Change the password, and remove `secrets.adminPassword` from your values if you like (it's only used on an
-empty database).
+password. Change the password. You can then remove `secrets.adminEmail` and `secrets.adminPassword` from your values
+(they're only used to create that first user), but remove both: the chart refuses an admin email without a password.
 
 ## Upgrades
 

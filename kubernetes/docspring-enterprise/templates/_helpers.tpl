@@ -268,7 +268,8 @@ A pod spec for every workload. Arguments (a dict):
   cfg        the component's values
   hook       true for the release hook Job, which loads the hook copies
   web        true for the web server: its port, probes and preStop sleep
-  directDb   true for GoodJob and the release Job, which need a direct database connection: their DATABASE_URL comes
+  directDb   true for GoodJob, the release Job and the scheduled tasks, which need a direct database connection (the
+             scheduled tasks take a PostgreSQL session lock so two runs never overlap): their DATABASE_URL comes
              from the Secret's DATABASE_URL_DIRECT when it has one. run_as_deploy always connects with DATABASE_URL.
   spread     true to add the topology spread constraints
   restartPolicy  for Jobs (Never or OnFailure)

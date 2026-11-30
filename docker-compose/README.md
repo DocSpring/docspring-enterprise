@@ -89,9 +89,44 @@ the minute or so the restart takes.
 
 ## Back up
 
-`./backup.sh` writes a database dump (and the uploads volume, without a bucket) to `./backups` and keeps the last 14.
-Run it from cron and copy `./backups` off the server. Keep a copy of `.env` somewhere safe too: without
-`DOCSPRING_SUBMISSION_DATA_ENCRYPTION_KEY`, the encrypted data in a backup can't be read.
+`./backup.sh` writes a database dump, a copy of Redis (the job queues) and, without a bucket, the uploads volume to
+`./backups`, and keeps the last 14 of each. Run it from cron and copy `./backups` off the server. Keep a copy of `.env`
+somewhere safe too: without `DOCSPRING_SUBMISSION_DATA_ENCRYPTION_KEY`, the encrypted data in a backup can't be read.
+
+## Restore
+
+Restore the files from one backup, with the same `.env`. `<time>` is the backup's timestamp, such as
+`20261201T030000Z`.
+
+```bash
+docker compose stop web worker worker_gj
+
+# The database
+docker compose exec -T postgres pg_restore -U docspring -d docspring --clean --if-exists < backups/docspring-<time>.dump
+
+# The uploads volume (only if you have an uploads-<time>.tar.gz)
+docker compose run --rm --no-deps --user deploy --entrypoint tar -v "$(pwd)/backups:/backups:ro" release \
+  -xzf /backups/uploads-<time>.tar.gz -C /app/public
+
+# Redis. Its append-only file would replace a copied-in dump, so this loads the copy with the file turned off, then
+# writes a new one from it.
+docker compose stop redis
+docker compose run --rm --no-deps -v "$(pwd)/backups:/backups:ro" --entrypoint sh redis -c '
+  set -e
+  rm -rf /data/appendonlydir
+  cp /backups/redis-<time>.rdb /data/dump.rdb
+  valkey-server --appendonly no --daemonize yes
+  until valkey-cli ping >/dev/null 2>&1; do sleep 1; done
+  valkey-cli config set appendonly yes >/dev/null
+  sleep 1
+  until valkey-cli info persistence | grep -q aof_rewrite_in_progress:0 &&
+    valkey-cli info persistence | grep -q aof_rewrite_scheduled:0; do sleep 1; done
+  valkey-cli shutdown || true'
+
+docker compose up -d
+```
+
+Submissions that were waiting for their PDFs when the backup ran are processed once the workers start.
 
 ## Commands
 

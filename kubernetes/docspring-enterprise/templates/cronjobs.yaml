@@ -39,7 +39,7 @@ spec:
         metadata:
           {{- include "docspring.podMetadata" (dict "root" $ "cfg" $cfg "component" $name "hook" false) | trim | nindent 10 }}
         spec:
-          {{- include "docspring.podSpec" (dict "root" $ "cfg" $cfg "component" $name "hook" false "web" false "spread" false "restartPolicy" "Never") | trim | nindent 10 }}
+          {{- include "docspring.podSpec" (dict "root" $ "cfg" $cfg "component" $name "hook" false "web" false "directDb" true "spread" false "restartPolicy" "Never") | trim | nindent 10 }}
 {{- end }}
 {{- end }}
 {{- end }}

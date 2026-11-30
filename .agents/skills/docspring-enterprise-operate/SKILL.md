@@ -88,6 +88,8 @@ user send them to support@docspring.com.
 ## Backups and scaling
 
 - Back up the database (managed snapshots or point-in-time recovery, or `pg_dump`) and the bucket (versioning), and
-  keep the encryption key and `SECRET_KEY_BASE` somewhere separate. Redis needs no backup.
+  keep the encryption key and `SECRET_KEY_BASE` somewhere separate. Back up Redis with them: it holds the job queues,
+  and a database restored without them has submissions that stay pending. On a managed Redis, turn on its snapshots;
+  Docker Compose's `backup.sh` saves it, and `docker-compose/README.md` restores it.
 - `web` and `worker` scale out to any number of containers; one `worker_gj` is enough. Sizes are at
   https://docspring.com/docs/enterprise/requirements/#cpu-and-memory.

@@ -65,7 +65,7 @@ release_command: run_as_deploy rake db:prepare
 
 # The image decides what each of these runs, so a new release can add or remove tasks without a change here. Times are
 # UTC; any time works, as long as each runs on its schedule. A run that's still going when the next starts makes the
-# next one exit.
+# next one exit. That check is a PostgreSQL session lock, so like worker_gj they need a direct database connection.
 scheduled_tasks:
   hourly:
     command: run_as_deploy rake timers:hourly

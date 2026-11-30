@@ -91,8 +91,9 @@ secrets:
   # -- REQUIRED. postgres://USER:PASSWORD@HOST:5432/DATABASE. PostgreSQL 14 or later (17 recommended).
   databaseUrl: ""
   # -- A direct connection (not through a pooler), for when databaseUrl goes through PgBouncer in transaction mode.
-  # GoodJob (worker_gj) and the release Job (migrations) then connect with it instead. Stored as DATABASE_URL_DIRECT
-  # (with secrets.existingSecret, add that key to your Secret). Leave it empty when databaseUrl is already direct.
+  # GoodJob (worker_gj), the release Job (migrations) and the scheduled tasks then connect with it instead. Stored as
+  # DATABASE_URL_DIRECT (with secrets.existingSecret, add that key to your Secret). Leave it empty when databaseUrl is
+  # already direct.
   databaseUrlDirect: ""
   # -- REQUIRED. redis://HOST:6379/0, or rediss:// for TLS. Redis 6.2 or later.
   redisUrl: ""
