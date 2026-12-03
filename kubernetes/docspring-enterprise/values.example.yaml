@@ -1,0 +1,81 @@
+# A typical install on Amazon EKS: RDS for PostgreSQL, ElastiCache for Redis, an S3 bucket reached through IRSA,
+# an Application Load Balancer from the AWS Load Balancer Controller with an ACM certificate, and Graviton (arm64)
+# nodes. Copy it to values.yaml (outside version control, or with the secrets moved to an existing Secret) and replace
+# every example value.
+#
+#   helm install docspring-enterprise oci://ghcr.io/docspring/charts/docspring-enterprise \
+#     --namespace docspring --values values.yaml --timeout 30m
+
+image:
+  # Pin the release you've tested. Every release is listed at https://docspring.com/enterprise-releases
+  tag: "c648191044"
+
+# The Docker Hub credentials DocSpring sent with your license key
+imageCredentials:
+  create: true
+  registry: https://index.docker.io/v1/
+  username: example-customer
+  password: REPLACE_WITH_REGISTRY_PASSWORD
+
+domain: docspring.example.com
+
+env:
+  DOCSPRING_AWS_UPLOADS_S3_BUCKET: example-docspring-uploads
+  DOCSPRING_AWS_UPLOADS_S3_REGION: us-east-1
+  DOCSPRING_FROM_EMAIL: docspring@example.com
+  DOCSPRING_SMTP_SERVER: email-smtp.us-east-1.amazonaws.com
+  DOCSPRING_SMTP_PORT: "587"
+  DOCSPRING_SMTP_USERNAME: REPLACE_WITH_SES_SMTP_USERNAME
+  DOCSPRING_TIMEZONE: UTC
+
+# Better: create these in a Secret of your own (External Secrets with AWS Secrets Manager, say) and set
+# secrets.existingSecret instead.
+secrets:
+  license: REPLACE_WITH_LICENSE_KEY
+  databaseUrl: postgres://docspring:REPLACE_WITH_PASSWORD@docspring.abcdefghijkl.us-east-1.rds.amazonaws.com:5432/docspring
+  redisUrl: rediss://master.docspring.abcdef.use1.cache.amazonaws.com:6379/0
+  # openssl rand -hex 64
+  secretKeyBase: REPLACE_WITH_OUTPUT_OF_OPENSSL_RAND_HEX_64
+  # openssl rand -hex 32 (this example key is public: replace it). Never change or lose it.
+  submissionDataEncryptionKey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  adminEmail: admin@example.com
+  adminPassword: REPLACE_WITH_A_UNIQUE_PASSWORD
+  extra:
+    DOCSPRING_SMTP_PASSWORD: REPLACE_WITH_SES_SMTP_PASSWORD
+
+# The pods use this IAM role for S3 (IRSA). Give it access to the bucket and its objects (s3:* on
+# arn:aws:s3:::example-docspring-uploads and arn:aws:s3:::example-docspring-uploads/*). With EKS Pod Identity instead,
+# leave the annotation out and create a Pod Identity association for the service account (named after the release:
+# docspring-enterprise here).
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/docspring-enterprise
+
+# Graviton nodes. The image is multi-arch, so amd64 nodes work too: leave this out.
+nodeSelector:
+  kubernetes.io/arch: arm64
+
+ingress:
+  enabled: true
+  className: alb
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000
+    alb.ingress.kubernetes.io/healthcheck-path: /health/site
+    # Some Admin API requests (account imports and exports) take up to 210 seconds
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=240
+
+web:
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+
+worker:
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8

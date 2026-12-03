@@ -1,0 +1,45 @@
+{{- /* The scheduled tasks in reference/deployment.yml: the hourly, daily and weekly rake buckets */}}
+{{- if .Values.scheduledTasks.enabled }}
+{{- $st := .Values.scheduledTasks }}
+{{- range $name := list "hourly" "daily" "weekly" }}
+{{- $task := index $st.tasks $name }}
+{{- if $task.enabled }}
+{{- $cfg := merge (dict "command" $task.command) (omit $st "tasks" "enabled" "timeZone" "suspend" "successfulJobsHistoryLimit" "failedJobsHistoryLimit" "backoffLimit") }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "docspring.fullname" $ }}-{{ $name }}
+  labels:
+    {{- include "docspring.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  schedule: {{ $task.schedule | quote }}
+  {{- with $st.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  concurrencyPolicy: Forbid
+  suspend: {{ $st.suspend }}
+  {{- with $task.startingDeadlineSeconds }}
+  startingDeadlineSeconds: {{ . }}
+  {{- end }}
+  successfulJobsHistoryLimit: {{ $st.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $st.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "docspring.selectorLabels" $ | nindent 8 }}
+        app.kubernetes.io/component: {{ $name }}
+    spec:
+      backoffLimit: {{ $st.backoffLimit }}
+      {{- with $task.activeDeadlineSeconds }}
+      activeDeadlineSeconds: {{ . }}
+      {{- end }}
+      template:
+        metadata:
+          {{- include "docspring.podMetadata" (dict "root" $ "cfg" $cfg "component" $name "hook" false) | trim | nindent 10 }}
+        spec:
+          {{- include "docspring.podSpec" (dict "root" $ "cfg" $cfg "component" $name "hook" false "web" false "directDb" true "spread" false "restartPolicy" "Never") | trim | nindent 10 }}
+{{- end }}
+{{- end }}
+{{- end }}

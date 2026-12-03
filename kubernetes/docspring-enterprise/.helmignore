@@ -1,0 +1,16 @@
+# Patterns to ignore when packaging the chart
+.DS_Store
+.git/
+.gitignore
+*.swp
+*.bak
+*.tmp
+*.orig
+*~
+.idea/
+.vscode/
+# Local values files with real secrets
+values.local.yaml
+values.*.local.yaml
+# Values for CI checks
+ci/

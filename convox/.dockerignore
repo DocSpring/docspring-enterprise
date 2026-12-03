@@ -1,0 +1,11 @@
+# convox build uploads this folder. The services use DocSpring's image and build nothing from it, so upload none of
+# these, above all the settings file with its generated secrets.
+.installer_config*
+.rack_name
+.convox
+.rubocop.yml
+AGENTS.md
+README.md
+convox.example.yml
+install.rb
+update.sh

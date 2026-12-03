@@ -1,0 +1,89 @@
+{{- if .Values.release.enabled }}
+{{- /*
+The release command, as a Helm hook that runs before every install and upgrade goes live. A pre-install hook runs
+before Helm creates the chart's other objects, so the Job loads copies of the settings, the registry credentials and
+the ServiceAccount, created as hooks just before it (weight -10) and deleted once it succeeds. With
+secrets.existingSecret, the Job loads that Secret directly: create it before you install.
+*/}}
+{{- $hookName := include "docspring.hookName" . }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $hookName }}
+  labels:
+    {{- include "docspring.labels" . | nindent 4 }}
+    app.kubernetes.io/component: release
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+type: Opaque
+data:
+  {{- range $key, $value := (include "docspring.configData" . | fromYaml) }}
+  {{ $key }}: {{ $value | toString | b64enc | quote }}
+  {{- end }}
+  {{- if not .Values.secrets.existingSecret }}
+  {{- include "docspring.secretData" . | trim | nindent 2 }}
+  {{- end }}
+{{- if .Values.imageCredentials.create }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $hookName }}-registry
+  labels:
+    {{- include "docspring.labels" . | nindent 4 }}
+    app.kubernetes.io/component: release
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+type: kubernetes.io/dockerconfigjson
+data:
+  .dockerconfigjson: {{ include "docspring.dockerConfigJson" . | quote }}
+{{- end }}
+{{- if .Values.serviceAccount.create }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $hookName }}
+  labels:
+    {{- include "docspring.labels" . | nindent 4 }}
+    app.kubernetes.io/component: release
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    {{- with .Values.serviceAccount.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "docspring.fullname" . }}-release
+  labels:
+    {{- include "docspring.labels" . | nindent 4 }}
+    app.kubernetes.io/component: release
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    # Kept after it succeeds, for its logs, until ttlSecondsAfterFinished; replaced by the next release's Job
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ .Values.release.backoffLimit }}
+  {{- with .Values.release.activeDeadlineSeconds }}
+  activeDeadlineSeconds: {{ . }}
+  {{- end }}
+  {{- if ne (toString .Values.release.ttlSecondsAfterFinished) "<nil>" }}
+  ttlSecondsAfterFinished: {{ .Values.release.ttlSecondsAfterFinished }}
+  {{- end }}
+  template:
+    metadata:
+      {{- include "docspring.podMetadata" (dict "root" . "cfg" .Values.release "component" "release" "hook" true) | trim | nindent 6 }}
+    spec:
+      {{- include "docspring.podSpec" (dict "root" . "cfg" .Values.release "component" "release" "hook" true "web" false "directDb" true "spread" false "restartPolicy" "Never") | trim | nindent 6 }}
+{{- end }}

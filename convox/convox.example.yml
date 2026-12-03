@@ -1,0 +1,146 @@
+# DocSpring Enterprise on Convox. install.rb copies this file to convox.yml, which you then edit and deploy with
+# ./update.sh. Pin a version: add its tag to every image line (enterprise:c648191044). Without one, Convox deploys
+# the latest release. The versions: https://docspring.com/enterprise-releases
+services:
+  web:
+    image: 691950705664.dkr.ecr.us-east-1.amazonaws.com/docspring/enterprise
+    # domain: docspring.example.com
+    # /health/site answers once the app has booted. Don't use /health here: it also checks the database and Redis, so
+    # a short database outage would take every web container out of service at once.
+    health:
+      path: /health/site
+      grace: 50
+      interval: 5
+    command: run_as_deploy puma -C config/puma.rb
+    # Requests can run for up to 210 seconds (the Admin API's synchronous imports and exports), and Puma finishes them
+    # when it stops
+    timeout: 240
+    termination:
+      grace: 240
+    deployment:
+      minimum: 50
+      maximum: 200
+    # To see available CPU/RAM: convox api get /system/capacity
+    scale:
+      memory: 1400
+      cpu: 600
+      count: 3-6
+      targets:
+        cpu: 90
+    environment:
+      - "*"
+      - WEB_CONCURRENCY=2
+      - RAILS_MAX_THREADS=5
+      - FORCE_SSL=true
+      - PORT=4001
+    port: 4001
+    ingressAnnotations:
+      - nginx.ingress.kubernetes.io/proxy-buffer-size=32k
+    # No privileged containers. run_as_deploy starts as root with only the capabilities it needs: NET_ADMIN to add the
+    # iptables rule that blocks the cloud metadata address, SETUID and SETGID to switch to the deploy user, and KILL so
+    # a stop signal reaches the app. The app then runs as deploy with no capabilities. Needs Convox
+    # 3.24.10 or later. worker, worker-gj and command use the same securityContext.
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+        add:
+          - NET_ADMIN
+          - SETUID
+          - SETGID
+          - KILL
+      seccompProfile: RuntimeDefault
+
+  worker:
+    image: 691950705664.dkr.ecr.us-east-1.amazonaws.com/docspring/enterprise
+    command: run_as_deploy sidekiq
+    termination:
+      grace: 60
+    deployment:
+      minimum: 50
+      maximum: 200
+    scale:
+      memory: 3072
+      cpu: 1000
+      count: 3-6
+      targets:
+        cpu: 90
+    environment:
+      - "*"
+      - FORCE_SSL=true
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+        add:
+          - NET_ADMIN
+          - SETUID
+          - SETGID
+          - KILL
+      seccompProfile: RuntimeDefault
+
+  # GoodJob: account exports and imports
+  worker-gj:
+    image: 691950705664.dkr.ecr.us-east-1.amazonaws.com/docspring/enterprise
+    command: run_as_deploy good_job
+    termination:
+      grace: 60
+    deployment:
+      minimum: 0
+      maximum: 100
+    scale:
+      memory: 1024
+      cpu: 250
+      count: 1
+    environment:
+      - "*"
+      - FORCE_SSL=true
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+        add:
+          - NET_ADMIN
+          - SETUID
+          - SETGID
+          - KILL
+      seccompProfile: RuntimeDefault
+
+  command:
+    image: 691950705664.dkr.ecr.us-east-1.amazonaws.com/docspring/enterprise
+    command: echo "You can use this service to run rake tasks, rails console, etc."
+    scale:
+      memory: 512
+      cpu: 250
+      count: 0
+    environment:
+      - "*"
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+        add:
+          - NET_ADMIN
+          - SETUID
+          - SETGID
+          - KILL
+      seccompProfile: RuntimeDefault
+
+# The image decides what each of these runs, so a release can add or remove scheduled tasks without a change here
+timers:
+  hourly:
+    schedule: 15 * * * ?
+    command: run_as_deploy rake timers:hourly
+    service: command
+  daily:
+    schedule: 0 3 * * ?
+    command: run_as_deploy rake timers:daily
+    service: command
+  weekly:
+    schedule: 0 4 * * 0
+    command: run_as_deploy rake timers:weekly
+    service: command

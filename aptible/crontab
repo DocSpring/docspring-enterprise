@@ -1,0 +1,4 @@
+# DocSpring's scheduled tasks (UTC). Each release decides what these run, so this file never needs to change.
+15 * * * * run_as_deploy rake timers:hourly
+0 3 * * * run_as_deploy rake timers:daily
+0 4 * * 0 run_as_deploy rake timers:weekly

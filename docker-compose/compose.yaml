@@ -1,0 +1,132 @@
+# DocSpring Enterprise on one server with Docker Compose. See README.md, and reference/deployment.yml for what every
+# deployment runs.
+#
+#   ./setup.sh                 # writes .env with new secrets, then edit it
+#   docker compose up -d       # migrates the database, then starts everything
+#   sudo ./install-schedule.sh # the hourly, daily and weekly tasks, from the host's cron
+
+x-docspring: &docspring
+  image: docspringcom/docspring-enterprise:${IMAGE_TAG:?Set IMAGE_TAG in .env}
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://docspring:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/docspring
+    REDIS_URL: redis://redis:6379/0
+  restart: unless-stopped
+  # Starts as root so run_as_deploy can block the cloud metadata address (NET_ADMIN) and switch to the deploy user
+  # (SETUID, SETGID), and KILL lets a stop signal reach the app. The app never runs as root.
+  cap_drop: [ALL]
+  cap_add: [NET_ADMIN, SETUID, SETGID, KILL]
+  security_opt: ['no-new-privileges:true']
+  volumes:
+    # Template files and generated PDFs, when DOCSPRING_AWS_UPLOADS_S3_BUCKET isn't set (see README.md, "File storage")
+    - uploads:/app/public/uploads
+  logging:
+    driver: local
+    options:
+      max-size: 50m
+      max-file: '5'
+
+x-depends-on-release: &depends-on-release
+  depends_on:
+    release:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: docspring
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: docspring
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U docspring -d docspring']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    # Valkey: the BSD-licensed fork of Redis, which DocSpring and Sidekiq support
+    image: valkey/valkey:8
+    restart: unless-stopped
+    command: ['valkey-server', '--appendonly', 'yes']
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Runs before the services start on each `docker compose up`: creates the database schema and the first admin user
+  # on a new install, and migrates it on an upgrade. It gives the uploads volume to the deploy user first, as a new
+  # Docker volume belongs to root.
+  release:
+    <<: *docspring
+    command: ['sh', '-c', 'chown deploy:deploy /app/public/uploads && exec run_as_deploy rake db:prepare']
+    cap_add: [NET_ADMIN, SETUID, SETGID, KILL, CHOWN]
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    <<: [*docspring, *depends-on-release]
+    command: ['run_as_deploy', 'puma', '-C', 'config/puma.rb']
+    # Requests can run for up to 210 seconds, and Puma finishes them when it stops
+    stop_grace_period: 240s
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:4001/health/site']
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 6
+
+  worker:
+    <<: [*docspring, *depends-on-release]
+    command: ['run_as_deploy', 'sidekiq']
+    stop_grace_period: 60s
+
+  # Account exports and imports (GoodJob)
+  worker_gj:
+    <<: [*docspring, *depends-on-release]
+    command: ['run_as_deploy', 'good_job']
+    stop_grace_period: 60s
+
+  # One-off commands and the scheduled tasks: `docker compose run --rm tasks run_as_deploy rake ...`
+  tasks:
+    <<: *docspring
+    profiles: [tasks]
+    restart: 'no'
+    command: ['run_as_deploy', 'rake', '-T', 'timers']
+
+  # HTTPS with a free certificate from Let's Encrypt for DOCSPRING_DOMAIN_NAME. Leave it out with
+  # COMPOSE_PROFILES= (empty) in .env if you have your own reverse proxy or load balancer: see README.md.
+  caddy:
+    image: caddy:2
+    profiles: [caddy]
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      DOCSPRING_DOMAIN_NAME: ${DOCSPRING_DOMAIN_NAME:?Set DOCSPRING_DOMAIN_NAME in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  postgres:
+  redis:
+  uploads:
+  caddy_data:
+  caddy_config:
