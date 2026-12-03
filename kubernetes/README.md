@@ -150,7 +150,7 @@ From DocSpring's OCI registry:
 
 ```bash
 helm install docspring-enterprise oci://ghcr.io/docspring/charts/docspring-enterprise \
-  --version 1.0.0 --namespace docspring --values values.yaml --timeout 30m
+  --version 1.0.1 --namespace docspring --values values.yaml --timeout 30m
 ```
 
 Or from a checkout of this repository:
@@ -185,7 +185,7 @@ chart would also upgrade DocSpring.
 
 ```bash
 helm upgrade docspring-enterprise oci://ghcr.io/docspring/charts/docspring-enterprise \
-  --version 1.0.0 --namespace docspring --values values.yaml --timeout 30m
+  --version 1.0.1 --namespace docspring --values values.yaml --timeout 30m
 ```
 
 The release Job runs the new release's migrations first, then the Deployments roll over one pod at a time. If the

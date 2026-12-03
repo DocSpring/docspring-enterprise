@@ -1,6 +1,6 @@
 # DocSpring Enterprise on Aptible (a Dockerfile deploy). Set the release you want here, then `git push aptible`.
 # Every release: https://docspring.com/enterprise-releases
-FROM docspringcom/docspring-enterprise:c648191044
+FROM docspringcom/docspring-enterprise:0dfdb60d6d
 
 # Aptible has no scheduler of its own, so the `cron` service runs DocSpring's three scheduled tasks with supercronic
 # (MIT licensed, by Aptible): https://github.com/aptible/supercronic

@@ -59,3 +59,18 @@ helm install t . -f values.example.yaml --dry-run=client | sed -n '/^NOTES/,$p'
 ```
 
 Also check that a missing required value fails with a message that says what to set (`helm template t .`).
+
+## Trying a new release image on kind (DocSpring engineers)
+
+Before a release, DocSpring tests its image with this chart on a local kind cluster, with PostgreSQL and Redis (or
+Valkey) as plain pods. `kind load docker-image` fails without saying so for a multi-arch image: import the node's
+platform with `ctr` instead.
+
+```bash
+docker pull --platform linux/arm64 docspringcom/docspring-enterprise:<tag>
+docker save --platform linux/arm64 docspringcom/docspring-enterprise:<tag> \
+  | docker exec -i <cluster>-control-plane ctr -n k8s.io images import --platform linux/arm64 -
+```
+
+Set `image.tag` and `image.pullPolicy: Never`, and run the scheduled tasks by hand with
+`kubectl create job --from=cronjob/<release>-hourly <name>` (and `-daily`, `-weekly`).

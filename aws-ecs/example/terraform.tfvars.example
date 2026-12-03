@@ -14,7 +14,7 @@ route53_zone_id = "Z0123456789EXAMPLE"
 # certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
 
 # From https://docspring.com/enterprise-releases. Change it to upgrade, then terraform apply and the deploy command.
-image_tag = "c648191044"
+image_tag = "0dfdb60d6d"
 
 # From DocSpring, with your license key
 registry_username = "your-docker-hub-username"

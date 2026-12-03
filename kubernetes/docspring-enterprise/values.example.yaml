@@ -8,7 +8,7 @@
 
 image:
   # Pin the release you've tested. Every release is listed at https://docspring.com/enterprise-releases
-  tag: "c648191044"
+  tag: "0dfdb60d6d"
 
 # The Docker Hub credentials DocSpring sent with your license key
 imageCredentials:

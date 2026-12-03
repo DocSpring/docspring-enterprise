@@ -3,10 +3,10 @@ name: docspring-enterprise
 description: DocSpring Enterprise (PDF filling, generation and e-signatures) on your own Kubernetes cluster
 type: application
 # The chart's own version. Bump it for every change to the chart.
-version: 1.0.0
+version: 1.0.1
 # The DocSpring Enterprise release the chart installs when image.tag isn't set: the first 10 characters of the
 # commit the image was built from. Every release is listed at https://docspring.com/enterprise-releases
-appVersion: "c648191044"
+appVersion: "0dfdb60d6d"
 kubeVersion: ">=1.27.0-0"
 home: https://docspring.com/docs/enterprise/
 icon: https://docspring.com/logo.png
