@@ -155,7 +155,7 @@ extraVolumes: []
 extraVolumeMounts: []
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Components. The commands come from reference/deployment.yml in the docspring_enterprise repository: words
+# Components. The commands come from reference/deployment.yml in the docspring-enterprise repository: words
 # separated by spaces, without shell quoting. Don't change them unless DocSpring support asks you to.
 # ---------------------------------------------------------------------------------------------------------------------
 

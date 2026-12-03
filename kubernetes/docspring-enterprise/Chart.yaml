@@ -11,7 +11,7 @@ kubeVersion: ">=1.27.0-0"
 home: https://docspring.com/docs/enterprise/
 icon: https://docspring.com/logo.png
 sources:
-  - https://github.com/DocSpring/docspring_enterprise
+  - https://github.com/DocSpring/docspring-enterprise
 keywords:
   - docspring
   - pdf
