@@ -57,7 +57,10 @@ jobs:
       - run: terraform fmt -check -recursive
       - working-directory: aws-ecs/example
         run: terraform init -backend=false -input=false && terraform validate
+      # tflint --init downloads its rulesets from GitHub, which rate-limits a runner's anonymous requests
       - run: tflint --init && tflint --recursive
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: shellcheck scripts/*
 
   convox:
