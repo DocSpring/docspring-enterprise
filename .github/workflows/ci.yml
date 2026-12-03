@@ -83,4 +83,4 @@ jobs:
       - name: The crontab parses
         run: |
           docker run --rm -v "$PWD/crontab:/crontab:ro" --entrypoint sh alpine:3.22 -c \
-            'apk add --no-cache supercronic > /dev/null && supercronic -test /crontab'
+            'apk add --no-cache supercronic > /dev/null && supercronic -no-reap -test /crontab'
