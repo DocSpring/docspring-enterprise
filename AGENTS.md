@@ -56,3 +56,7 @@ runs all of them (`.github/workflows/ci.yml`).
 - Plain English in READMEs and comments. Say what a thing does and why, not that it's powerful or easy.
 - No customer names, hostnames or secrets anywhere. Example domain: `docspring.example.com`.
 - Shell scripts: `set -euo pipefail`, shellcheck clean. Terraform: `terraform fmt`. YAML: two spaces.
+- `mise install && lefthook install` sets up the pre-commit hook: it runs `terraform fmt` and stages the result (CI
+  has no format check), shellcheck, actionlint and zizmor on the workflows, typos and Betterleaks. CI's `lint` job
+  runs the same linters. zizmor fails on an action that isn't pinned to a commit SHA. Exceptions live in
+  `_typos.toml` and `.betterleaks.toml`, each with its reason.

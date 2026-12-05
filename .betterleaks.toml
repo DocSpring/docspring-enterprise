@@ -1,0 +1,18 @@
+# Betterleaks: secret scanning in CI's lint job and the pre-commit hook. The default rules, minus this repository's
+# placeholders. Add an exception only for something that is not a secret, with the reason.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Example and reference files hold placeholders (REPLACE_ME, changeme, dckr_pat_example), never real values"
+paths = [
+  '''\.example$''',
+  '''\.example\.ya?ml$''',
+  '''^reference/deployment\.yml$''',
+  '''^kubernetes/docspring-enterprise/ci/check-values\.yaml$''',
+]
+
+[[allowlists]]
+description = "The connection URL's shape in docs and error messages: postgres://USER:PASSWORD@HOST"
+regexTarget = "line"
+regexes = ['''postgres://USER:PASSWORD@''', '''random_password\.db''']

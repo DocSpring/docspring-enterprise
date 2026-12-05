@@ -9,11 +9,28 @@ permissions:
   contents: read
 
 jobs:
+  # The workflows themselves (actionlint, zizmor: actions must be pinned to commit SHAs), spelling and secrets.
+  # The same versions as mise.toml.
+  lint:
+    name: Workflows, spelling and secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3.6.3
+      - run: actionlint
+      - run: zizmor .github/workflows
+      - run: typos
+      - run: betterleaks dir --redact --no-banner -c .betterleaks.toml .
+
   contract:
     name: Every folder matches reference/deployment.yml
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - run: scripts/check_deployments
 
@@ -24,10 +41,12 @@ jobs:
         working-directory: docker-compose
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Compose file
         run: ./setup.sh > /dev/null && docker compose config --quiet && rm .env
       - name: Shell scripts
-        run: shellcheck *.sh
+        run: shellcheck ./*.sh
 
   kubernetes:
     runs-on: ubuntu-latest
@@ -36,6 +55,8 @@ jobs:
         working-directory: kubernetes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - name: Install kubeconform
         run: |
@@ -52,9 +73,11 @@ jobs:
         working-directory: aws-ecs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
       - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
-      - run: terraform fmt -check -recursive
+      # No format check: the pre-commit hook (lefthook.yml) runs terraform fmt and stages the result
       - working-directory: aws-ecs/example
         run: terraform init -backend=false -input=false && terraform validate
       # tflint --init downloads its rulesets from GitHub, which rate-limits a runner's anonymous requests
@@ -70,11 +93,13 @@ jobs:
         working-directory: convox
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ruby/setup-ruby@4e97ecde5048e1e0816923020652678063ffbf65 # v1.339.0
         with:
           ruby-version: '3.4'
       - run: ruby -c install.rb
-      - run: shellcheck *.sh
+      - run: shellcheck ./*.sh
 
   aptible:
     runs-on: ubuntu-latest
@@ -83,6 +108,8 @@ jobs:
         working-directory: aptible
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: The crontab parses
         run: |
           docker run --rm -v "$PWD/crontab:/crontab:ro" --entrypoint sh alpine:3.22 -c \

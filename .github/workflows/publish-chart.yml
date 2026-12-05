@@ -17,14 +17,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - name: Push the chart unless its version is already published
         env:
           GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
         run: |
           set -euo pipefail
           version="$(sed -n 's/^version: *//p' kubernetes/docspring-enterprise/Chart.yaml | tr -d '"')"
-          echo "$GH_TOKEN" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
+          echo "$GH_TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
           if helm show chart oci://ghcr.io/docspring/charts/docspring-enterprise --version "$version" > /dev/null 2>&1; then
             echo "Chart $version is already published"
             exit 0

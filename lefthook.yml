@@ -1,0 +1,19 @@
+# Git hooks that mirror CI. Install with: mise install && lefthook install
+pre-commit:
+  commands:
+    terraform-fmt:
+      glob: '*.{tf,tfvars}'
+      run: terraform fmt {staged_files}
+      stage_fixed: true
+    shellcheck:
+      glob: '*.sh'
+      run: shellcheck {staged_files}
+    workflows:
+      glob: '.github/workflows/*.yml'
+      run: actionlint && zizmor .github/workflows
+    # Fixes a misspelling with one correction and stages it; fails on one with several
+    typos:
+      run: typos -w {staged_files}
+      stage_fixed: true
+    betterleaks:
+      run: betterleaks git --staged --redact --no-banner -c .betterleaks.toml .
