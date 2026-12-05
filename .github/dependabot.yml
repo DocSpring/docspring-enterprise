@@ -1,0 +1,13 @@
+# GitHub Actions updates, a week after each release (the cooldown), so a bad or hijacked release has time to be
+# pulled first. Dependabot keeps the commit SHA pins and their version comments.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']

@@ -1,0 +1,4 @@
+# typos: the spelling check in CI's lint job and the pre-commit hook.
+[default.extend-words]
+# Azure Kubernetes Service
+AKS = "AKS"
