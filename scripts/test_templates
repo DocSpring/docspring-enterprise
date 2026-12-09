@@ -1,0 +1,165 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["requests", "pypdf", "python-docx"]
+# ///
+"""Fills one template of each type on a DocSpring install, through API v2, and checks each PDF.
+
+Creates a PDF template (a blank page with a text field), an HTML template, a Word template (PDF output, so
+LibreOffice runs) and a page design, each reading a `name` field. Submits a unique value to each, waits for the PDF,
+downloads it and checks the value is in its text (pdftotext). Deletes the templates afterwards.
+
+    DOCSPRING_TOKEN_ID=... DOCSPRING_TOKEN_SECRET=... scripts/test_templates https://docspring.example.com [--insecure]
+
+Needs uv and pdftotext (poppler-utils). The token is a live API token from the account to test.
+"""
+
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+import docx
+import requests
+from pypdf import PdfWriter
+
+base = sys.argv[1].rstrip("/") + "/api/v2"
+verify = "--insecure" not in sys.argv
+session = requests.Session()
+session.auth = (os.environ["DOCSPRING_TOKEN_ID"], os.environ["DOCSPRING_TOKEN_SECRET"])
+session.verify = verify
+if not verify:
+    requests.packages.urllib3.disable_warnings()
+
+
+def call(method, path, **kwargs):
+    response = session.request(method, base + path, timeout=120, **kwargs)
+    if response.status_code >= 400:
+        raise SystemExit(f"{method} {path}: {response.status_code} {response.text[:1000]}")
+    return response.json() if response.content else None
+
+
+def wait_for(description, fetch, done, failed, timeout=300):
+    deadline = time.time() + timeout
+    while True:
+        value = fetch()
+        if failed(value):
+            raise SystemExit(f"{description} failed: {value}")
+        if done(value):
+            return value
+        if time.time() > deadline:
+            raise SystemExit(f"{description}: still not done after {timeout} s: {value}")
+        time.sleep(2)
+
+
+def blank_pdf():
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def word_document():
+    document = docx.Document()
+    document.add_paragraph("Word template test: {{ name }}")
+    out = io.BytesIO()
+    document.save(out)
+    return out.getvalue()
+
+
+def page_design_layout():
+    return {
+        "version": 1,
+        "page": {"size": "letter", "orientation": "portrait", "margins": {"top": 36, "right": 36, "bottom": 36, "left": 36}},
+        "sections": [{
+            "id": "heading", "type": "free", "height": 60,
+            "elements": [{
+                "id": "title", "type": "text", "x": 0, "y": 0, "width": 500, "height": 40,
+                "content": {"type": "doc", "content": [{"type": "paragraph", "content": [
+                    {"type": "text", "text": "Page design test: "},
+                    {"type": "field", "attrs": {"expression": "name"}},
+                ]}]},
+            }],
+        }],
+    }
+
+
+def wait_for_document(template):
+    return wait_for(
+        f"{template['template_type']} template {template['id']}",
+        lambda: call("GET", f"/templates/{template['id']}"),
+        lambda t: t["document"] is None or t["document"]["state"] == "processed",
+        lambda t: t["document"] is not None and t["document"]["state"] not in ("pending", "processing", "processed"),
+    )
+
+
+def create_templates(run):
+    templates = []
+
+    pdf = call("POST", "/templates/upload", files={"document": ("blank.pdf", blank_pdf(), "application/pdf")},
+               data={"name": f"Install test PDF {run}"})
+    wait_for_document(pdf)
+    call("POST", f"/templates/{pdf['id']}/fields",
+         json={"fields": [{"name": "name", "page": 1, "x": 72, "y": 72, "width": 400, "height": 30, "type": "string"}]})
+    templates.append(pdf)
+
+    html = call("POST", "/templates", json={
+        "template_type": "html", "name": f"Install test HTML {run}",
+        "html": "<h1>HTML template test: {{ name }}</h1>", "scss": "h1 { font-size: 20px; }",
+    })
+    call("POST", f"/templates/{html['id']}/fields", json={"fields": [{"name": "name", "type": "string"}]})
+    templates.append(html)
+
+    word = call("POST", "/templates/upload", data={"name": f"Install test Word {run}", "output_format": "pdf"},
+                files={"document": ("test.docx", word_document(),
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document")})
+    wait_for_document(word)
+    templates.append(word)
+
+    templates.append(call("POST", "/templates", json={
+        "template_type": "page_designer", "name": f"Install test page design {run}", "layout": page_design_layout(),
+    }))
+    return templates
+
+
+def fill(template, run):
+    value = f"{template['template_type']}-{run}"
+    started = time.time()
+    submission = call("POST", f"/templates/{template['id']}/submissions", json={"data": {"name": value}})
+    submission = wait_for(
+        f"submission {submission['id']} ({template['template_type']})",
+        lambda: call("GET", f"/submissions/{submission['id']}"),
+        lambda s: s["state"] == "processed",
+        lambda s: s["state"] in ("error", "invalid_data", "expired"),
+    )
+    seconds = time.time() - started
+    url = submission["files"]["pdf"]["download_url"]
+    pdf = requests.get(url, timeout=120, verify=verify)
+    pdf.raise_for_status()
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
+        f.write(pdf.content)
+        f.flush()
+        text = subprocess.run(["pdftotext", f.name, "-"], capture_output=True, text=True, check=True).stdout
+    if value not in text:
+        raise SystemExit(f"{template['template_type']}: the PDF doesn't contain {value!r}. Its text: {text[:500]!r}")
+    print(f"ok  {template['template_type']:<14} {template['id']}  {submission['id']}  {seconds:5.1f} s  "
+          f"{len(pdf.content)} bytes")
+
+
+def main():
+    run = uuid.uuid4().hex[:8]
+    templates = create_templates(run)
+    try:
+        for template in templates:
+            fill(template, run)
+    finally:
+        for template in templates:
+            call("DELETE", f"/templates/{template['id']}")
+    print("All four template types filled.")
+
+
+main()

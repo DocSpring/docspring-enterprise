@@ -7,3 +7,6 @@ secrets:
   redisUrl: redis://redis:6379/0
   secretKeyBase: placeholder
   submissionDataEncryptionKey: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+env:
+  DOCSPRING_AWS_UPLOADS_S3_BUCKET: example-docspring-uploads
+  DOCSPRING_AWS_UPLOADS_S3_REGION: us-east-1

@@ -35,6 +35,10 @@ Things that are easy to get wrong:
 scripts/check_deployments            # every folder against reference/deployment.yml
 ```
 
+To test a running install, `scripts/test_templates <url>` fills a PDF template, an HTML template, a Word template and
+a page design through the API and checks each PDF (it reads a live API token from `DOCSPRING_TOKEN_ID` and
+`DOCSPRING_TOKEN_SECRET`).
+
 Each folder's `AGENTS.md` lists its own checks (`docker compose config`, `helm lint`, `terraform validate`, ...). CI
 runs all of them (`.github/workflows/ci.yml`).
 

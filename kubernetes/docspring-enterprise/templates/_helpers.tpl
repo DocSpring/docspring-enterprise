@@ -162,6 +162,19 @@ has.
 {{- fail "secrets.adminEmail is set without secrets.adminPassword: the release Job needs both to create the first admin user" }}
 {{- end }}
 {{- end }}
+{{- /* Files must go to a bucket: the web and worker pods each read and write them, so a pod's own disk loses them
+  (a template's PDF uploaded to web is missing on the worker that processes it). Settings in an existing Secret or
+  extraEnvFrom can't be seen here. */}}
+{{- if not (or $s.existingSecret .Values.extraEnvFrom) }}
+{{- $names := concat (keys .Values.env) (keys (default dict $s.extra)) }}
+{{- range .Values.extraEnv }}{{- $names = append $names .name }}{{- end }}
+{{- $buckets := list "DOCSPRING_AWS_UPLOADS_S3_BUCKET" "AWS_UPLOADS_S3_BUCKET" "DOCSPRING_GCS_UPLOADS_BUCKET" "GCS_UPLOADS_BUCKET" "DOCSPRING_MINIO_UPLOADS_BUCKET" "MINIO_UPLOADS_BUCKET" }}
+{{- $found := false }}
+{{- range $buckets }}{{- if has . $names }}{{- $found = true }}{{- end }}{{- end }}
+{{- if not $found }}
+{{- fail "File storage is required: set env.DOCSPRING_AWS_UPLOADS_S3_BUCKET and env.DOCSPRING_AWS_UPLOADS_S3_REGION (an S3 bucket), or env.DOCSPRING_GCS_UPLOADS_BUCKET (Google Cloud Storage). Several pods read and write the files, so a pod's own disk doesn't work." }}
+{{- end }}
+{{- end }}
 {{- range $key := list "DOCSPRING_LICENSE" "DATABASE_URL" "DATABASE_URL_DIRECT" "REDIS_URL" "SECRET_KEY_BASE" "DOCSPRING_SUBMISSION_DATA_ENCRYPTION_KEY" "DOCSPRING_ADMIN_PASSWORD" "DOCSPRING_DOMAIN_NAME" "DOCSPRING_FORCE_SSL" }}
 {{- if hasKey $.Values.env $key }}
 {{- fail (printf "env.%s: set it with its own value (domain, forceSsl or secrets.*) instead: env goes into a ConfigMap, which isn't for secrets" $key) }}

@@ -28,6 +28,9 @@ the same PR:
 - **Three CronJobs**: hourly, daily and weekly, always `concurrencyPolicy: Forbid`. Their names (full name plus
   `-weekly`) must stay within 52 characters, which is why the full name is cut to 40.
 - No PostgreSQL, Redis or other third-party charts or images in this chart, vendored or as dependencies.
+- **Files go to a bucket** (S3 or Google Cloud Storage). `docspring.validate` refuses an install whose settings name
+  no bucket: without one each pod keeps files on its own disk, so a template's PDF uploaded to web is missing on the
+  worker that processes it. It can't see an existing Secret or `extraEnvFrom`, so it skips the check with those.
 - Values the pods read as environment variables must render as strings. The schema refuses unquoted numbers in `env`
   and `secrets.extra`, because Helm reads them as floats (`1000000` becomes `1e+06`).
 - `values.schema.json` has `additionalProperties: false` on most objects: add every new value to it.
@@ -42,7 +45,8 @@ the checks CI runs. By hand, from this folder:
 cd docspring-enterprise
 REQ="--set domain=docspring.example.com --set secrets.license=x --set secrets.databaseUrl=postgres://u:p@db:5432/d \
   --set secrets.redisUrl=redis://r:6379/0 --set secrets.secretKeyBase=x \
-  --set secrets.submissionDataEncryptionKey=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  --set secrets.submissionDataEncryptionKey=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+  --set env.DOCSPRING_AWS_UPLOADS_S3_BUCKET=b --set env.DOCSPRING_AWS_UPLOADS_S3_REGION=us-east-1"
 K="kubeconform -strict -summary -kubernetes-version 1.33.0"
 
 helm lint . --strict -f values.example.yaml
@@ -74,3 +78,12 @@ docker save --platform linux/arm64 docspringcom/docspring-enterprise:<tag> \
 
 Set `image.tag` and `image.pullPolicy: Never`, and run the scheduled tasks by hand with
 `kubectl create job --from=cronjob/<release>-hourly <name>` (and `-daily`, `-weekly`).
+
+The install needs a bucket the pods and your Mac both reach, since download links point at it. Run MinIO as a pod
+(`docspringcom/ci:minio-<version from .minio-version in the docspring repo>`, imported like the app image) with a
+Service, make the bucket from the Mac through a port-forward, and give the cluster's DNS a name your Mac also resolves
+to itself: add `rewrite name minio.localtest.me minio.<namespace>.svc.cluster.local` to the `coredns` ConfigMap,
+restart CoreDNS, and port-forward 9000. Then set `env.DOCSPRING_MINIO_ENDPOINT: http://minio.localtest.me:9000`,
+`env.DOCSPRING_MINIO_UPLOADS_BUCKET`, and `DOCSPRING_MINIO_ACCESS_KEY_ID` and `DOCSPRING_MINIO_SECRET_ACCESS_KEY` in
+`secrets.extra`. Set `domain` to the address you port-forward the web Service to (`localhost:8080`) and
+`forceSsl: false`.
