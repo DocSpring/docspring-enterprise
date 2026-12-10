@@ -31,3 +31,7 @@ To try the script with an unreleased gem, point `CONVOX_INSTALLER_PATH` at a che
 - `install.rb` never prints a secret. The gem masks known secrets in its output; tell people where a value is saved
   instead of printing it.
 - Use the `DOCSPRING_` names for settings (the docs' environment variables page), not their older aliases.
+- Every service in `convox.example.yml` sets `DOCSPRING_FORCE_SSL=true`, `command` included: it runs the release
+  command and the timers, which build links (emails, the OAuth issuer) and would make them `http`.
+- `install.rb`'s default node type (t3.large) must fit a `worker` (3 GB) beside the rack's own pods. A t3.medium can't,
+  and the rack can't add a node that would fit one (test install, 10 Dec 2026).

@@ -42,7 +42,11 @@ S3_BUCKET_CORS_RULE = <<~TERRAFORM
   }
 TERRAFORM
 
-@prompts = ConvoxInstaller::Config::DEFAULT_PROMPTS.reject { |p| p[:key] == :stack_name } + [
+# The nodes must fit a worker (3 GB of memory, convox.example.yml) beside the rack's own pods; a t3.medium (4 GB) can't
+# hold one. The rack adds nodes as the services need them.
+@prompts = ConvoxInstaller::Config::DEFAULT_PROMPTS.reject { |p| p[:key] == :stack_name }.map do |p|
+  p[:key] == :instance_type ? p.merge(default: 't3.large') : p
+end + [
   {
     key: :stack_name,
     title: 'Convox Rack Name',

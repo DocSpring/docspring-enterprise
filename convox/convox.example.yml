@@ -31,7 +31,7 @@ services:
       - "*"
       - WEB_CONCURRENCY=2
       - RAILS_MAX_THREADS=5
-      - FORCE_SSL=true
+      - DOCSPRING_FORCE_SSL=true
       - PORT=4001
     port: 4001
     ingressAnnotations:
@@ -68,7 +68,7 @@ services:
         cpu: 90
     environment:
       - "*"
-      - FORCE_SSL=true
+      - DOCSPRING_FORCE_SSL=true
     securityContext:
       allowPrivilegeEscalation: false
       capabilities:
@@ -96,7 +96,7 @@ services:
       count: 1
     environment:
       - "*"
-      - FORCE_SSL=true
+      - DOCSPRING_FORCE_SSL=true
     securityContext:
       allowPrivilegeEscalation: false
       capabilities:
@@ -118,6 +118,7 @@ services:
       count: 0
     environment:
       - "*"
+      - DOCSPRING_FORCE_SSL=true
     securityContext:
       allowPrivilegeEscalation: false
       capabilities:
