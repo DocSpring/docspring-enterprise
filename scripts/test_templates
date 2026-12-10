@@ -9,7 +9,7 @@ Creates a PDF template (a blank page with a text field), an HTML template, a Wor
 LibreOffice runs) and a page design, each reading a `name` field. Submits a unique value to each, waits for the PDF,
 downloads it and checks the value is in its text (pdftotext). Deletes the templates afterwards.
 
-    DOCSPRING_TOKEN_ID=... DOCSPRING_TOKEN_SECRET=... scripts/test_templates https://docspring.example.com [--insecure]
+    DOCSPRING_TOKEN_ID=... DOCSPRING_TOKEN_SECRET=... scripts/test_templates https://docspring.example.com [--insecure] [--host NAME]
 
 Needs uv and pdftotext (poppler-utils). The token is a live API token from the account to test.
 """
@@ -33,6 +33,9 @@ session.auth = (os.environ["DOCSPRING_TOKEN_ID"], os.environ["DOCSPRING_TOKEN_SE
 session.verify = verify
 if not verify:
     requests.packages.urllib3.disable_warnings()
+# --host NAME: the install's host name, when the URL is its load balancer's own address (no DNS for it yet)
+if "--host" in sys.argv:
+    session.headers["Host"] = sys.argv[sys.argv.index("--host") + 1]
 
 
 def call(method, path, **kwargs):
