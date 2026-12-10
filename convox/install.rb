@@ -212,5 +212,8 @@ puts '      --no-deletion-protection --apply-immediately'
 puts " 2) Empty the #{s3_bucket_details[:name]} bucket, including old versions (the S3 console's Empty button)."
 puts " 3) Delete the app: convox apps delete #{settings.fetch(:convox_app_name)}"
 puts " 4) Uninstall the rack and its AWS resources: convox rack uninstall #{settings.fetch(:stack_name)}"
+puts " 5) Delete what the uninstall keeps: the database's final snapshot (#{rds_identifier}-final-snapshot) once you"
+puts "    no longer need it, and the log groups /convox/#{settings.fetch(:stack_name)}/#{settings.fetch(:convox_app_name)} " \
+     "and /convox/#{settings.fetch(:stack_name)}/system."
 puts
 puts 'Contact support@docspring.com if you need any help.'
